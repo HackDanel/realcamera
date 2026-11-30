@@ -279,7 +279,10 @@ public final class Stage2Autotest {
         lower();
 
         // 6) teleconverter on the 200-600: 1200 mm
-        camera("sony_a7iv", "sony_fe_200_600_g", null, "sony_sel20tc", s -> s.withMode(CameraSettings.MODE_P).withFocal(1200));
+        // manual focus: at 1200 mm the frame is a blur of a block nearer than the lens's 2.4 m close focus, AF-S finds
+        // no contrast there and (focus priority) never fires
+        camera("sony_a7iv", "sony_fe_200_600_g", null, "sony_sel20tc", s -> s.withMode(CameraSettings.MODE_P).withFocal(1200)
+                .withFocusMode(CameraSettings.FOCUS_MF).withFocusDistance(30f));
         look(-8, 2);
         raise();
         step("tc check", () -> log(Math.abs(Viewfinder.focal() - 1200) < 1 ? "PASS 600 mm x2 = {} mm" : "FAIL focal {}",
