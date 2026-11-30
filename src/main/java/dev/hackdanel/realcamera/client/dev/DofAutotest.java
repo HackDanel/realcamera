@@ -54,7 +54,8 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
  */
 @EventBusSubscriber(modid = RealCamera.MODID, value = Dist.CLIENT)
 public final class DofAutotest {
-    private static final boolean ENABLED = "dof".equals(System.getProperty("realcamera.autotest"));
+    private static final String SCENARIO = System.getProperty("realcamera.autotest", "");
+    private static final boolean ENABLED = "dof".equals(SCENARIO) || "ev".equals(SCENARIO);
 
     private record Step(String label, Runnable action, int delay, BooleanSupplier until, int timeout) {}
 
@@ -239,6 +240,34 @@ public final class DofAutotest {
     private static int stackBefore;
     private static List<UUID> stackSources = List.of();
     private static String stackStatus;
+
+    /**
+     * -Pautotest=ev (issue #28): one P-mode frame of the same scene every few ticks through dusk, logging the daylight
+     * EV (compare the brightness of the exported photos) to see whether the exposure jumps anywhere.
+     */
+    private static void evSweep() {
+        step("ev scene", () -> server(p -> {
+            cmd(p, "weather clear");
+            cmd(p, "fill ~-16 ~-1 ~-6 ~16 ~-1 ~40 minecraft:grass_block");
+            cmd(p, "fill ~-16 ~ ~-6 ~16 ~12 ~40 minecraft:air");
+            cmd(p, "fill ~-6 ~ ~12 ~-3 ~3 ~12 minecraft:white_wool");
+            cmd(p, "fill ~-1 ~ ~12 ~1 ~3 ~12 minecraft:stone");
+            cmd(p, "fill ~3 ~ ~12 ~6 ~3 ~12 minecraft:oak_planks");
+            cmd(p, "tp @s ~ ~ ~ 0 10");
+        }), 60);
+        // 25 ticks are about 0.7 EV where the light falls fastest
+        for (int t = 12600; t <= 13400; t += 25) {
+            int tick = t;
+            step("time " + tick, () -> server(p -> cmd(p, "time set " + tick)), 60);
+            shoot("ev " + tick, "sony_fe_28_70_oss", 4, 12.0f);
+            step("measure " + tick, () -> {
+                var level = Minecraft.getInstance().level;
+                log("EVSWEEP tick {} daylightEv {} skyDarken {}", tick,
+                        f4(dev.hackdanel.realcamera.client.camera.SceneMeter.daylightEv(level, 1f)), f4(level.getSkyDarken(1f)));
+            }, 2);
+        }
+        step("done", () -> Minecraft.getInstance().stop(), 40);
+    }
 
     private static void script() {
         step("scene", () -> server(p -> {
@@ -508,7 +537,7 @@ public final class DofAutotest {
             if (++polled < 200) return;
             scripted = true;
             polled = 0;
-            script();
+            if ("ev".equals(SCENARIO)) evSweep(); else script();
         }
         if (wait > 0) {
             wait--;

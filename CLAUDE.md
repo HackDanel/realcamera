@@ -272,6 +272,8 @@ axis; 1 model unit ≈ 9 mm, shared mount point in `tools/gen_assets.py`).
 - `-Pautotest=pose`: strap (`strap_*.png`: kit zoom and Z9 + TC-2.0x + 600 mm seen through an invisible armour stand from
   front/side/three-quarter/back, sneaking, in a chestplate), two-handed pose, first-person raise, photos through
   GND/Black Mist/star.
+- `-Pautotest=ev` (in `DofAutotest`): one P-mode shot every 25 ticks through dusk (daylight EV 12 to -2.5), logs
+  `EVSWEEP`; compare the brightness of the exported photos.
 - `-Pautotest=dof`: grass meadow at f/1.8 for checking depth of field (also stacks the focus shift series on a
   computer); `realcamera.debugDumps` writes
   `raw_<ms>.jpg`/`depth_<ms>.jpg` per shot to `screenshots/realcamera_debug/`.
