@@ -124,8 +124,6 @@ public final class ImagePipeline {
         final float[] light;
         final int w, h;
         final ImageParams p;
-        /** Surface light before the exposure, kept for the flash (null without one). */
-        float[] beforeExposure;
         /** The flash's light kept apart from the ambient one, when something moves during the exposure. */
         float[] flashLight;
 
@@ -153,14 +151,21 @@ public final class ImagePipeline {
     /** In the order of the light's path; the order matters. */
     static final List<SensorStage> SENSOR_STAGES = List.of(
             new SensorStage("filter", f -> filterTransmission(f.img, f.extras())),
-            new SensorStage("flash copy", f -> f.extras().anyFlash() && f.depth != null,
-                    f -> f.beforeExposure = f.img.clone()),
-            new SensorStage("exposure", f -> expose(f.img, f.p.sensor().exposureEv())),
-            new SensorStage("graduated ND", f -> f.extras().gndStops() > 0,
-                    f -> graduatedNd(f.img, f.w, f.h, f.extras().gndStops())),
-            new SensorStage("polariser", f -> f.extras().cpl() && f.depth != null,
-                    f -> polariser(f.img, f.depth, f.w, f.h, f.p)),
-            new SensorStage("flash", f -> f.beforeExposure != null, ImagePipeline::addFlash),
+            // the flash light is added before the exposure (scaled back by it), so it reads the surface colour from
+            // the frame itself without a copy, and the filters below dim it like any other light through the lens
+            new SensorStage("flash", f -> f.extras().anyFlash() && f.depth != null, ImagePipeline::addFlash),
+            new SensorStage("exposure", f -> {
+                expose(f.img, f.p.sensor().exposureEv());
+                if (f.flashLight != null) expose(f.flashLight, f.p.sensor().exposureEv());
+            }),
+            new SensorStage("graduated ND", f -> f.extras().gndStops() > 0, f -> {
+                graduatedNd(f.img, f.w, f.h, f.extras().gndStops());
+                if (f.flashLight != null) graduatedNd(f.flashLight, f.w, f.h, f.extras().gndStops());
+            }),
+            new SensorStage("polariser", f -> f.extras().cpl() && f.depth != null, f -> {
+                polariser(f.img, f.depth, f.w, f.h, f.p);
+                if (f.flashLight != null) polariser(f.flashLight, f.depth, f.w, f.h, f.p);
+            }),
             new SensorStage("depth of field", f -> f.depth != null, f -> {
                 f.img = depthOfField(f.img, f.depth, f.w, f.h, f.p);
                 if (f.flashLight != null) f.flashLight = depthOfField(f.flashLight, f.depth, f.w, f.h, f.p);
@@ -194,8 +199,7 @@ public final class ImagePipeline {
         if (MotionBlur.moves(f.p.motion())) {
             target = f.flashLight = new float[f.img.length];
         }
-        flash(target, f.beforeExposure, f.depth, f.light, f.w, f.h, f.extras());
-        f.beforeExposure = null;
+        flash(target, f.img, f.depth, f.light, f.w, f.h, f.extras(), Math.pow(2, -f.p.sensor().exposureEv()));
     }
 
     private static double softGlow(ImageParams p) {
@@ -315,7 +319,7 @@ public final class ImagePipeline {
         if (sources.isEmpty()) return;
         sources.sort((a, b) -> Float.compare(b[2], a[2]));
         if (sources.size() > 120) sources = sources.subList(0, 120);
-        float[] add = new float[img.length];
+        // the sources' colours were read above, so the rays go straight into the frame
         int dirs = Math.max(2, points);
         for (float[] s : sources) {
             float excess = s[2] - threshold;
@@ -330,12 +334,11 @@ public final class ImagePipeline {
                     float fall = (float) Math.pow(1 - step / len, 2);
                     int j = (y * w + x) * 3;
                     for (int c = 0; c < 3; c++) {
-                        add[j + c] += s[3 + c] * excess * scale * fall * 4;
+                        img[j + c] += s[3 + c] * excess * scale * fall * 4;
                     }
                 }
             }
         }
-        for (int i = 0; i < img.length; i++) img[i] += add[i];
     }
 
     /**
@@ -361,9 +364,12 @@ public final class ImagePipeline {
      * Flash light: E(d) = flashAt1m / d² relative to a correct exposure, applied to the surface colour
      * (pixel brightness divided by the light the game lit it with). Rows below the curtain edge (when
      * shooting faster than the sync speed) get no flash. Other photographers' flashes ({@code otherFlash}) come
-     * already computed per pixel and light the whole frame.
+     * already computed per pixel and light the whole frame. The light is multiplied by {@code scale} (1 / the
+     * exposure multiplier when added before the exposure). {@code img} may be {@code raw} itself: each value is
+     * read before it is changed.
      */
-    static void flash(float[] img, float[] raw, float[] depth, float[] light, int w, int h, ImageParams.Extras x) {
+    static void flash(float[] img, float[] raw, float[] depth, float[] light, int w, int h, ImageParams.Extras x,
+                      double scale) {
         int lastRow = x.flashAt1m() > 0 ? (int) Math.round(h * Math.max(0, Math.min(1, x.flashTop()))) : 0;
         float[] other = x.otherFlash() != null && x.otherFlash().length == w * h ? x.otherFlash() : null;
         for (int y = 0; y < h; y++) {
@@ -377,6 +383,7 @@ public final class ImagePipeline {
                 }
                 if (other != null) e += other[i];
                 if (e <= 0) continue;
+                e *= scale;
                 float lit = light == null ? 0.5f : Math.max(0.04f, light[i]);
                 int j = i * 3;
                 for (int c = 0; c < 3; c++) {

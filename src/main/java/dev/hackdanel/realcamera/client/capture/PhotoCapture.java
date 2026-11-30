@@ -844,8 +844,17 @@ public final class PhotoCapture {
             timer.mark("restore light sources");
             float[] sensor = ImagePipeline.developSensor(img, depth, light, w, h, params, timer);
             int format = film != null ? CameraSettings.FORMAT_JPEG : s.settings().fileFormat();
-            float[] rawData = format != CameraSettings.FORMAT_JPEG && ClientConfig.AUTO_EXPORT.get() ? sensor.clone() : null;
-            if (rawData != null) timer.mark("RAW copy");
+            LocalDateTime now = LocalDateTime.now();
+            boolean export = ClientConfig.AUTO_EXPORT.get() && film == null; // film: nothing to see until it is developed
+            Path base = export ? exportBase(s, now) : null;
+            Path localJpeg = null, localRaw = null;
+            if (export && format != CameraSettings.FORMAT_JPEG) {
+                // written now, before the lens correction and the image processor change the sensor data in place:
+                // no copy of the frame has to wait for them
+                localRaw = base.resolveSibling(base.getFileName() + ".DNG");
+                writeRaw(localRaw, sensor, w, h, s, params, seconds, exif(s, env.artist(), now, w, h, seconds));
+                timer.mark("export DNG");
+            }
             if (film == null && s.settings().lensCorrection()) {
                 sensor = ImagePipeline.correctLens(sensor, w, h, params);
                 timer.mark("lens correction");
@@ -867,22 +876,12 @@ public final class PhotoCapture {
             timer.mark("to sRGB");
 
             float quality = s.settings().quality() == CameraSettings.QUALITY_NORMAL ? 0.8f : 0.93f;
-            LocalDateTime now = LocalDateTime.now();
-            Path localJpeg = null, localRaw = null;
-            if (ClientConfig.AUTO_EXPORT.get() && film == null) { // film: nothing to see until it is developed
-                Path base = exportBase(s, now);
-                if (format != CameraSettings.FORMAT_RAW) {
-                    byte[] full = ExifWriter.insert(JpegCodec.encode(developed, w, h, quality),
-                            exif(s, env.artist(), now, w, h, seconds));
-                    localJpeg = base.resolveSibling(base.getFileName() + ".JPG");
-                    Files.write(localJpeg, full);
-                    timer.mark("export JPEG");
-                }
-                if (rawData != null) {
-                    localRaw = base.resolveSibling(base.getFileName() + ".DNG");
-                    writeRaw(localRaw, rawData, w, h, s, params, seconds, exif(s, env.artist(), now, w, h, seconds));
-                    timer.mark("export DNG");
-                }
+            if (export && format != CameraSettings.FORMAT_RAW) {
+                byte[] full = ExifWriter.insert(JpegCodec.encode(developed, w, h, quality),
+                        exif(s, env.artist(), now, w, h, seconds));
+                localJpeg = base.resolveSibling(base.getFileName() + ".JPG");
+                Files.write(localJpeg, full);
+                timer.mark("export JPEG");
             }
             int[] size = new int[2];
             int[] small = ImagePipeline.downscale(developed, w, h, env.maxUpload(), size);

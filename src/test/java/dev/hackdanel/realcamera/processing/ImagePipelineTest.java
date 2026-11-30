@@ -249,6 +249,38 @@ class ImagePipelineTest {
         assertTrue(red(out[5 * w + 10]) > red(out[35 * w + 10]) + 30, "bottom half has no flash");
     }
 
+    /** The flash is added before the exposure, scaled back by it: its light does not depend on the exposure. */
+    @Test
+    void flashLightDoesNotFollowTheExposure() {
+        int w = 8, h = 8;
+        float[] depth = new float[w * h], light = new float[w * h];
+        java.util.Arrays.fill(depth, 2f);
+        java.util.Arrays.fill(light, 0.1f);
+        float[] grey = new float[w * h * 3];
+        java.util.Arrays.fill(grey, 0.02f);
+        var extras = ImageParams.NO_EXTRAS.withFlash(2.0, 1);
+        for (double ev : new double[]{0, -1.5, 2}) {
+            ImageParams p = ImageParams.neutral().withExtras(extras).withExposure(ev);
+            float[] out = ImagePipeline.developSensor(grey.clone(), depth, light, w, h, p);
+            double expected = 0.02 * Math.pow(2, ev) + 0.2 * 2.0 / 4; // ambient + albedo 0.2 x E(2 m)
+            assertEquals(expected, out[(4 * w + 4) * 3], 1e-4, "ev " + ev);
+        }
+    }
+
+    @Test
+    void graduatedNdDimsTheFlashToo() {
+        int w = 20, h = 40;
+        float[] depth = new float[w * h], light = new float[w * h];
+        java.util.Arrays.fill(depth, 1.5f);
+        java.util.Arrays.fill(light, 0.05f);
+        float[] dark = new float[w * h * 3];
+        java.util.Arrays.fill(dark, 0.01f);
+        var extras = ImageParams.NO_EXTRAS.withFlash(2.0, 1).withFilterEffects(0, 2, 0);
+        float[] out = ImagePipeline.developSensor(dark, depth, light, w, h, ImageParams.neutral().withExtras(extras));
+        float top = out[(2 * w + 10) * 3], bottom = out[(37 * w + 10) * 3];
+        assertEquals(0.25, top / bottom, 0.02, "two stops off the top, flash included");
+    }
+
     @Test
     void dustShowsOnlyStoppedDown() {
         float[] dust = {0, 0, 0.1f};
