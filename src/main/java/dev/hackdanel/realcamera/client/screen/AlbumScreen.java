@@ -216,7 +216,7 @@ public class AlbumScreen extends Screen {
                 int[] r = photoRect(side, p);
                 g.fill(r[0] - 3, r[1] - 3, r[0] + r[2] + 3, r[1] + r[3] + 3, 0xFFFFFFFF);
                 g.fill(r[0] - 4, r[1] - 4, r[0] + r[2] + 4, r[1] - 3, 0x40000000);
-                UiDraw.photo(g, p.photo().id(), r[0], r[1], r[2], r[3]);
+                UiDraw.photo(g, p.photo().id(), p.missingInks(), r[0], r[1], r[2], r[3]);
                 if (!editable()) {
                     String c = p.caption().isEmpty() ? "" : "«" + p.caption() + "»";
                     g.drawCenteredString(font, c, px + PAGE_W / 2, t + pageH - 40, 0xFF3A2A1A);
