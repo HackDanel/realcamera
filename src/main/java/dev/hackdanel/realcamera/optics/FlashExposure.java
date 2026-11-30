@@ -79,6 +79,15 @@ public final class FlashExposure {
     }
 
     /**
+     * Light share of a flash at an angle from its axis (cosine): a flash head covers about the angle of a normal lens,
+     * full inside ~30°, gone by ~60°, plus a little spill.
+     */
+    public static double cone(double cos) {
+        double c = Math.max(0, Math.min(1, (cos - 0.5) / 0.35));
+        return 0.04 + 0.96 * c * c * (3 - 2 * c);
+    }
+
+    /**
      * AUTO flash fires when the ambient exposure would be slower than the hand can hold ({@link
      * Optics#handheldLimit}), not at a fixed light level.
      */

@@ -32,7 +32,64 @@ public final class VoxelLight {
      * origin + dir * d / (dir . axis), dir = forward + right * u * tanH + up * v * tanV.
      */
     public record View(double ox, double oy, double oz, double fx, double fy, double fz, double rx, double ry, double rz,
-                       double ux, double uy, double uz, double ax, double ay, double az, double tanH, double tanV) {}
+                       double ux, double uy, double uz, double ax, double ay, double az, double tanH, double tanV) {
+        /** World point of pixel (u, v) at {@code depth} along the view axis. */
+        public void point(double u, double v, double depth, double[] out) {
+            double dx = fx + rx * u * tanH + ux * v * tanV;
+            double dy = fy + ry * u * tanH + uy * v * tanV;
+            double dz = fz + rz * u * tanH + uz * v * tanV;
+            double len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            double s = depth / Math.max(1e-3, (dx * ax + dy * ay + dz * az) / len) / len;
+            out[0] = ox + dx * s;
+            out[1] = oy + dy * s;
+            out[2] = oz + dz * s;
+        }
+
+        /**
+         * Normal of the surface at pixel (x, y), whose world point {@code p} is already known: from the neighbouring
+         * pixels on the same surface, turned towards the camera and snapped to the nearest axis (blocks are boxes).
+         * Without a usable neighbour it faces the camera. {@code q, r}: scratch arrays of 3.
+         */
+        public void axisNormal(float[] depth, int w, int h, int x, int y, double[] p, double[] q, double[] r, int[] n) {
+            int i = y * w + x;
+            float d0 = depth[i];
+            double u = (x + 0.5) * 2 / w - 1, v = 1 - (y + 0.5) * 2 / h;
+            // tangents towards the neighbour on the same surface (the nearer depth), each way
+            double tx0 = 0, tx1 = 0, tx2 = 0, ty0 = 0, ty1 = 0, ty2 = 0;
+            int hx = neighbour(depth, i, d0, x > 0 ? i - 1 : -1, x + 1 < w ? i + 1 : -1);
+            if (hx >= 0) {
+                int sgn = hx > i ? 1 : -1;
+                point(u + sgn * 2.0 / w, v, depth[hx], q);
+                tx0 = (q[0] - p[0]) * sgn;
+                tx1 = (q[1] - p[1]) * sgn;
+                tx2 = (q[2] - p[2]) * sgn;
+            }
+            int hy = neighbour(depth, i, d0, y > 0 ? i - w : -1, y + 1 < h ? i + w : -1);
+            if (hy >= 0) {
+                int sgn = hy > i ? 1 : -1; // down the picture
+                point(u, v - sgn * 2.0 / h, depth[hy], r);
+                ty0 = (r[0] - p[0]) * sgn;
+                ty1 = (r[1] - p[1]) * sgn;
+                ty2 = (r[2] - p[2]) * sgn;
+            }
+            double nx = tx1 * ty2 - tx2 * ty1, ny = tx2 * ty0 - tx0 * ty2, nz = tx0 * ty1 - tx1 * ty0;
+            double cx = p[0] - ox, cy = p[1] - oy, cz = p[2] - oz;
+            if (nx * nx + ny * ny + nz * nz < 1e-18) {
+                nx = -cx;
+                ny = -cy;
+                nz = -cz;
+            } else if (nx * cx + ny * cy + nz * cz > 0) {
+                nx = -nx;
+                ny = -ny;
+                nz = -nz;
+            }
+            double bx = Math.abs(nx), by = Math.abs(ny), bz = Math.abs(nz);
+            n[0] = n[1] = n[2] = 0;
+            if (bx > by && bx > bz) n[0] = nx > 0 ? 1 : -1;
+            else if (by > bz) n[1] = ny > 0 ? 1 : -1;
+            else n[2] = nz > 0 ? 1 : -1;
+        }
+    }
 
     /** Table steps per light level. */
     private static final int STEPS = 16;
@@ -104,6 +161,7 @@ public final class VoxelLight {
         }
         return IntStream.range(0, h).parallel().map(y -> {
             double[] p = new double[3], q = new double[3], r = new double[3], lv = new double[2];
+            int[] nrm = new int[3];
             double v = 1 - (y + 0.5) * 2 / h;
             int n = 0;
             for (int x = 0; x < w; x++) {
@@ -111,42 +169,9 @@ public final class VoxelLight {
                 float d0 = depth[i];
                 if (!(d0 > 0) || d0 >= SKY) continue;
                 double u = (x + 0.5) * 2 / w - 1;
-                point(u, v, d0, p);
-                // tangents towards the neighbour on the same surface (the nearer depth), each way
-                double tx0 = 0, tx1 = 0, tx2 = 0, ty0 = 0, ty1 = 0, ty2 = 0;
-                int hx = neighbour(depth, i, d0, x > 0 ? i - 1 : -1, x + 1 < w ? i + 1 : -1);
-                if (hx >= 0) {
-                    int sgn = hx > i ? 1 : -1;
-                    point(u + sgn * 2.0 / w, v, depth[hx], q);
-                    tx0 = (q[0] - p[0]) * sgn;
-                    tx1 = (q[1] - p[1]) * sgn;
-                    tx2 = (q[2] - p[2]) * sgn;
-                }
-                int hy = neighbour(depth, i, d0, y > 0 ? i - w : -1, y + 1 < h ? i + w : -1);
-                if (hy >= 0) {
-                    int sgn = hy > i ? 1 : -1; // down the picture
-                    point(u, v - sgn * 2.0 / h, depth[hy], r);
-                    ty0 = (r[0] - p[0]) * sgn;
-                    ty1 = (r[1] - p[1]) * sgn;
-                    ty2 = (r[2] - p[2]) * sgn;
-                }
-                double nx = tx1 * ty2 - tx2 * ty1, ny = tx2 * ty0 - tx0 * ty2, nz = tx0 * ty1 - tx1 * ty0;
-                double ox = p[0] - view.ox(), oy = p[1] - view.oy(), oz = p[2] - view.oz();
-                if (nx * nx + ny * ny + nz * nz < 1e-18) {
-                    nx = -ox;
-                    ny = -oy;
-                    nz = -oz;
-                } else if (nx * ox + ny * oy + nz * oz > 0) {
-                    nx = -nx;
-                    ny = -ny;
-                    nz = -nz;
-                }
-                double ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz);
-                int sx = 0, sy = 0, sz = 0;
-                if (ax > ay && ax > az) sx = nx > 0 ? 1 : -1;
-                else if (ay > az) sy = ny > 0 ? 1 : -1;
-                else sz = nz > 0 ? 1 : -1;
-                double inside = sample(p[0], p[1], p[2], sx, sy, sz, lv);
+                view.point(u, v, d0, p);
+                view.axisNormal(depth, w, h, x, y, p, q, r, nrm);
+                double inside = sample(p[0], p[1], p[2], nrm[0], nrm[1], nrm[2], lv);
                 if (inside <= 0) continue;
                 double ta = Math.min(15 * STEPS - 1e-6, lv[0] * STEPS), tb = Math.min(15 * STEPS - 1e-6, lv[1] * STEPS);
                 int a0 = (int) ta, b0 = (int) tb, k = a0 * n1 + b0;
@@ -166,21 +191,9 @@ public final class VoxelLight {
     }
 
     /** Of two neighbours (-1 = none), the one on the same surface as the pixel: the nearer depth, not the sky. */
-    private static int neighbour(float[] depth, int i, float d0, int a, int b) {
+    static int neighbour(float[] depth, int i, float d0, int a, int b) {
         boolean okA = a >= 0 && depth[a] > 0 && depth[a] < SKY, okB = b >= 0 && depth[b] > 0 && depth[b] < SKY;
         if (okA && okB) return Math.abs(depth[a] - d0) <= Math.abs(depth[b] - d0) ? a : b;
         return okA ? a : okB ? b : -1;
-    }
-
-    private void point(double u, double v, double depth, double[] out) {
-        View c = view;
-        double dx = c.fx() + c.rx() * u * c.tanH() + c.ux() * v * c.tanV();
-        double dy = c.fy() + c.ry() * u * c.tanH() + c.uy() * v * c.tanV();
-        double dz = c.fz() + c.rz() * u * c.tanH() + c.uz() * v * c.tanV();
-        double s = depth / Math.max(1e-3, (dx * c.ax() + dy * c.ay() + dz * c.az()) / Math.sqrt(dx * dx + dy * dy + dz * dz))
-                / Math.sqrt(dx * dx + dy * dy + dz * dz);
-        out[0] = c.ox() + dx * s;
-        out[1] = c.oy() + dy * s;
-        out[2] = c.oz() + dz * s;
     }
 }

@@ -361,7 +361,7 @@ public final class ImagePipeline {
     }
 
     /** Flash light below this share of a correct exposure is not added (the fall-off ends there, not at a range). */
-    static final double FLASH_FLOOR = 0.004;
+    public static final double FLASH_FLOOR = 0.004;
 
     /**
      * Flash light: E(d) = flashAt1m / d² relative to a correct exposure, applied to the surface colour
@@ -375,14 +375,14 @@ public final class ImagePipeline {
                       double scale) {
         int lastRow = x.flashAt1m() > 0 ? (int) Math.round(h * Math.max(0, Math.min(1, x.flashTop()))) : 0;
         float[] other = x.otherFlash() != null && x.otherFlash().length == w * h ? x.otherFlash() : null;
-        for (int y = 0; y < h; y++) {
-            if (y >= lastRow && other == null) break;
+        float[] own = x.ownFlash() != null && x.ownFlash().length == w * h ? x.ownFlash() : null;
+        java.util.stream.IntStream.range(0, other == null ? lastRow : h).parallel().forEach(y -> {
             for (int px = 0; px < w; px++) {
                 int i = y * w + px;
                 double e = 0;
                 double d = Math.max(0.3, depth[i]);
                 if (y < lastRow) {
-                    e = x.flashAt1m() / (d * d);
+                    e = own != null ? own[i] : x.flashAt1m() / (d * d);
                     if (e < FLASH_FLOOR) e = 0; // far away and sky: 8 stops under, nothing to add
                 }
                 if (other != null) e += other[i];
@@ -395,7 +395,7 @@ public final class ImagePipeline {
                     img[j + c] += (float) (albedo * e);
                 }
             }
-        }
+        });
     }
 
     /**

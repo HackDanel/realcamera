@@ -24,45 +24,53 @@ public record ImageParams(Sensor sensor, Focus focus, Lens lens, Motion motion, 
      * @param mist       diffusion filter strength (Black Mist 1/4 = 0.25), 0 = none
      * @param gndStops   graduated ND: stops taken from the top half of the frame (soft edge), 0 = none
      * @param starPoints cross-screen filter: rays per bright point (4, 6, 8), 0 = none
+     * @param ownFlash   per pixel, the own flash's light (beam, distance from the flash, angle of the surface, shadows)
+     *                   in place of {@code flashAt1m / d²}, or null
      */
     public record Extras(double flashAt1m, double flashTop, boolean cpl, double filterR, double filterG, double filterB,
                          double fog, double decenter, float[] dust, boolean flashRear, float[] otherFlash,
-                         double mist, double gndStops, int starPoints) {
+                         double mist, double gndStops, int starPoints, float[] ownFlash) {
         /** The camera's own flash: exposure at 1 m and the share of the frame (from the top) it lights. */
         public Extras withFlash(double at1m, double top) {
             return new Extras(at1m, top, cpl, filterR, filterG, filterB, fog, decenter, dust, flashRear, otherFlash,
-                    mist, gndStops, starPoints);
+                    mist, gndStops, starPoints, ownFlash);
         }
 
         public Extras withRearCurtain(boolean rear) {
             return new Extras(flashAt1m, flashTop, cpl, filterR, filterG, filterB, fog, decenter, dust, rear, otherFlash,
-                    mist, gndStops, starPoints);
+                    mist, gndStops, starPoints, ownFlash);
         }
 
         public Extras withOtherFlash(float[] light) {
             return new Extras(flashAt1m, flashTop, cpl, filterR, filterG, filterB, fog, decenter, dust, flashRear, light,
-                    mist, gndStops, starPoints);
+                    mist, gndStops, starPoints, ownFlash);
         }
 
         public Extras withPolariser(boolean on) {
             return new Extras(flashAt1m, flashTop, on, filterR, filterG, filterB, fog, decenter, dust, flashRear,
-                    otherFlash, mist, gndStops, starPoints);
+                    otherFlash, mist, gndStops, starPoints, ownFlash);
         }
 
         public Extras withColourFilter(double r, double g, double b) {
             return new Extras(flashAt1m, flashTop, cpl, r, g, b, fog, decenter, dust, flashRear, otherFlash,
-                    mist, gndStops, starPoints);
+                    mist, gndStops, starPoints, ownFlash);
         }
 
         /** Condensation, a knocked element and sensor dust. */
         public Extras withWear(double fogAmount, double decentred, float[] spots) {
             return new Extras(flashAt1m, flashTop, cpl, filterR, filterG, filterB, fogAmount, decentred, spots, flashRear,
-                    otherFlash, mist, gndStops, starPoints);
+                    otherFlash, mist, gndStops, starPoints, ownFlash);
         }
 
         public Extras withFilterEffects(double mist, double gndStops, int starPoints) {
             return new Extras(flashAt1m, flashTop, cpl, filterR, filterG, filterB, fog, decenter, dust, flashRear, otherFlash,
-                    mist, gndStops, starPoints);
+                    mist, gndStops, starPoints, ownFlash);
+        }
+
+        /** The own flash computed per pixel ({@code FlashLight}); the curtain still applies. */
+        public Extras withOwnFlash(float[] light) {
+            return new Extras(flashAt1m, flashTop, cpl, filterR, filterG, filterB, fog, decenter, dust, flashRear, otherFlash,
+                    mist, gndStops, starPoints, light);
         }
 
         /** Any flash light at all in this exposure. */
@@ -71,7 +79,7 @@ public record ImageParams(Sensor sensor, Focus focus, Lens lens, Motion motion, 
         }
     }
 
-    public static final Extras NO_EXTRAS = new Extras(0, 1, false, 1, 1, 1, 0, 0, new float[0], false, null, 0, 0, 0);
+    public static final Extras NO_EXTRAS = new Extras(0, 1, false, 1, 1, 1, 0, 0, new float[0], false, null, 0, 0, 0, null);
 
     /**
      * @param exposureEv      exposure error: + brightens (over-exposure), - darkens

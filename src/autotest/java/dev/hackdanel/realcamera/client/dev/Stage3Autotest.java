@@ -409,6 +409,28 @@ public final class Stage3Autotest {
         raise();
         shoot("s3_09_builtin_above_sync");
         lower();
+        // 8c) the own flash on a wall ahead, a wall along the view (grazing light) and a post casting a shadow (#38)
+        step("flash scene", () -> server(p -> {
+            int x = origin.getX() + 24, y = origin.getY(), z = origin.getZ();
+            cmd(p, "fill " + (x - 5) + " " + (y - 1) + " " + (z - 1) + " " + (x + 5) + " " + (y - 1) + " " + (z + 8) + " minecraft:smooth_stone");
+            cmd(p, "fill " + (x - 5) + " " + y + " " + (z - 1) + " " + (x + 5) + " " + (y + 5) + " " + (z + 8) + " minecraft:air");
+            cmd(p, "fill " + (x - 5) + " " + y + " " + (z + 6) + " " + (x + 5) + " " + (y + 4) + " " + (z + 6) + " minecraft:white_concrete");
+            cmd(p, "fill " + (x - 2) + " " + y + " " + (z + 1) + " " + (x - 2) + " " + (y + 4) + " " + (z + 5) + " minecraft:white_concrete");
+            cmd(p, "fill " + (x + 1) + " " + y + " " + (z + 4) + " " + (x + 1) + " " + (y + 2) + " " + (z + 4) + " minecraft:oak_log");
+            cmd(p, "tp @s " + (x + 0.5) + " " + y + " " + (z + 0.5) + " 0 8");
+        }), 40);
+        look(0, 8);
+        camera("sony_a7iv", "sony_fe_28_70_oss", null, null, s -> s.withMode(CameraSettings.MODE_M)
+                .withShutterIndex(ExposureScales.nearestShutter(1 / 125.0)).withApertureIndex(ExposureScales.nearestAperture(5.6))
+                .withIsoIndex(ExposureScales.nearestIso(400)).withFocal(28).withFlashMode(CameraSettings.FLASH_FILL),
+                c -> flashOn(c, "godox_v1"));
+        raise();
+        shoot("s3_08e_flash_wall_post");
+        lower();
+        step("flash scene back", () -> server(p -> cmd(p, "tp @s " + origin.getX() + " " + origin.getY() + " "
+                + origin.getZ() + " 0 5")), 20);
+        look(-18, 6);
+        until("flash scene developed", () -> !PhotoCapture.busy(), 600);
         // 8b) someone else's flash 6 m ahead, pointing back at this player: lit scene, glare, then an afterimage
         screenshot("s3_08a_before_remote_flash");
         step("remote flash", () -> {

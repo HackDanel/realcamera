@@ -17,10 +17,12 @@ import dev.hackdanel.realcamera.client.photo.PhotoUploader;
 import dev.hackdanel.realcamera.component.CameraSettings;
 import dev.hackdanel.realcamera.config.ClientConfig;
 import dev.hackdanel.realcamera.config.ServerConfig;
+import dev.hackdanel.realcamera.optics.FlashExposure;
 import dev.hackdanel.realcamera.optics.Exposure;
 import dev.hackdanel.realcamera.optics.ExposureScales;
 import dev.hackdanel.realcamera.optics.Optics;
 import dev.hackdanel.realcamera.photo.PhotoMeta;
+import dev.hackdanel.realcamera.processing.FlashLight;
 import dev.hackdanel.realcamera.processing.DepthUpsampler;
 import dev.hackdanel.realcamera.processing.ExifWriter;
 import dev.hackdanel.realcamera.processing.RawFile;
@@ -162,6 +164,8 @@ public final class PhotoCapture {
         VoxelLight voxels;
         /** Light those flashes added, on the ray grid (exposure relative to a correct one), or null. */
         float[] remote;
+        /** Where the own flash reaches on the ray grid (1 lit, 0 in a shadow), or null without one. */
+        float[] flashShadow;
 
         Active(Shot shot, boolean savedHideGui, net.minecraft.world.entity.Entity savedCamera, int origW, int origH, int w, int h) {
             this.shot = shot;
@@ -327,13 +331,15 @@ public final class PhotoCapture {
                 if (now - f.nanos() <= open) remote = add(remote, flashGrid(rays, grids[0], gw, gh, a.shot, f));
             }
             if (remote != null) a.timer.mark("other flashes");
+            float[] flashShadow = ownFlashShadow(rays, grids[0], gw, gh, a.shot);
+            if (flashShadow != null) a.timer.mark("flash shadows");
             finish(mc, a);
             a.timer.mark("restore window");
             int[] rgb = toRgb(image, a.cx, a.cy, a.w, a.h);
             image.close();
             a.timer.mark("to RGB");
             submit(mc, new Frame(shot, rgb, null, a.w, a.h, grids[0], grids[1], grids[4], grids[2], a.gpuDepth,
-                    layers(a, grids[3]), gw, gh, a.shot.seconds(), remote, a.pack, rays, voxels, a.timer));
+                    layers(a, grids[3]), gw, gh, a.shot.seconds(), remote, flashShadow, a.pack, rays, voxels, a.timer));
             return;
         }
         accumulateFrame(mc, a);
@@ -456,6 +462,8 @@ public final class PhotoCapture {
             a.evGrid = grids[4];
             a.voxels = voxels(mc, a.rays, a.pack);
             a.timer.mark("ray grids");
+            a.flashShadow = ownFlashShadow(a.rays, a.depthGrid, a.gw, a.gh, a.shot);
+            if (a.flashShadow != null) a.timer.mark("flash shadows");
             for (int i = 0; i < 2; i++) {
                 a.pbo[i] = GL15.glGenBuffers();
                 GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, a.pbo[i]);
@@ -503,7 +511,7 @@ public final class PhotoCapture {
         }
         a.timer.mark("average and restore window");
         submit(mc, new Frame(a.shot, null, linear, a.w, a.h, a.depthGrid, a.lightGrid, a.evGrid, a.entityGrid, a.gpuDepth,
-                layers(a, a.kindGrid), a.gw, a.gh, elapsed, a.remote, a.pack, a.rays, a.voxels, a.timer));
+                layers(a, a.kindGrid), a.gw, a.gh, elapsed, a.remote, a.flashShadow, a.pack, a.rays, a.voxels, a.timer));
     }
 
     /** Sum one frame (GL rows are bottom-up) into the float buffer in linear light. */
@@ -554,13 +562,9 @@ public final class PhotoCapture {
         }
     }
 
-    /**
-     * Light share of a flash at an angle from its axis (cosine): a flash head covers about the angle of a normal lens,
-     * full inside ~30°, gone by ~60°, plus a little spill.
-     */
+    /** Light share of a flash at an angle from its axis (cosine), see {@link FlashExposure#cone}. */
     public static double flashCone(double cos) {
-        double c = Math.max(0, Math.min(1, (cos - 0.5) / 0.35));
-        return 0.04 + 0.96 * c * c * (3 - 2 * c);
+        return FlashExposure.cone(cos);
     }
 
     @javax.annotation.Nullable
@@ -602,6 +606,43 @@ public final class PhotoCapture {
             }
         }
         return any ? out : null;
+    }
+
+    /** How far above the lens axis the own flash fires from (the server's flash pop uses the same 10 cm). */
+    static final double OWN_FLASH_ABOVE_M = 0.1;
+
+    /**
+     * Shadows of the camera's own flash on the ray grid: 1 where the flash reaches the surface, 0 where a block is in
+     * the way (cells the flash cannot light anyway stay 1). Null without an own flash.
+     */
+    @javax.annotation.Nullable
+    private static float[] ownFlashShadow(CameraRays rays, float[] depth, int gw, int gh, Shot s) {
+        Minecraft mc = Minecraft.getInstance();
+        double at1m = s.extras().flashAt1m();
+        if (at1m <= 0 || mc.level == null || depth == null) return null;
+        var view = rays.view();
+        double[] fp = FlashLight.position(view, OWN_FLASH_ABOVE_M);
+        Vec3 pos = new Vec3(fp[0], fp[1], fp[2]);
+        Vec3 axis = new Vec3(view.fx(), view.fy(), view.fz()).normalize();
+        float[] out = new float[gw * gh];
+        java.util.Arrays.fill(out, 1);
+        for (int y = 0; y < gh; y++) {
+            double v = 1 - (y + 0.5) * 2 / gh;
+            for (int x = 0; x < gw; x++) {
+                int c = y * gw + x;
+                if (depth[c] >= 9_999) continue;
+                Vec3 p = rays.point((x + 0.5) * 2 / gw - 1, v, depth[c]);
+                Vec3 to = p.subtract(pos);
+                double d = Math.max(0.3, to.length());
+                if (d <= 0.4 || at1m * FlashExposure.cone(to.dot(axis) / d) / (d * d) < ImagePipeline.FLASH_FLOOR) continue;
+                Vec3 end = p.subtract(to.scale(0.3 / d));
+                if (mc.level.clip(new net.minecraft.world.level.ClipContext(pos, end,
+                        net.minecraft.world.level.ClipContext.Block.VISUAL, net.minecraft.world.level.ClipContext.Fluid.NONE,
+                        net.minecraft.world.phys.shapes.CollisionContext.empty())).getType()
+                        != net.minecraft.world.phys.HitResult.Type.MISS) out[c] = 0;
+            }
+        }
+        return out;
     }
 
     /**
@@ -686,7 +727,8 @@ public final class PhotoCapture {
      */
     private record Frame(Shot shot, int[] rgb, float[] linear, int w, int h, float[] depthGrid, float[] lightGrid,
                          float[] evGrid, float[] entityGrid, float[] gpuDepth, @javax.annotation.Nullable DepthStack layers,
-                         int gw, int gh, double seconds, float[] remote, boolean pack,
+                         int gw, int gh, double seconds, float[] remote, @javax.annotation.Nullable float[] flashShadow,
+                         boolean pack,
                          @javax.annotation.Nullable CameraRays rays, @javax.annotation.Nullable VoxelLight voxels,
                          StageTimer timer) {}
 
@@ -788,6 +830,25 @@ public final class PhotoCapture {
             ImageParams params = params(s, env.profile(), film, w, h, seconds);
             if (remote != null) {
                 params = params.withExtras(params.extras().withOtherFlash(DepthUpsampler.upsample(remote, gw, gh, guide, w, h)));
+            }
+            if (params.extras().flashAt1m() > 0 && rays != null) {
+                // the own flash per pixel: from above the lens, along its beam, on the nearest surface, with shadows
+                float[] shadow = frame.flashShadow() == null ? null
+                        : DepthUpsampler.upsample(frame.flashShadow(), gw, gh, guide, w, h);
+                if (shadow != null) {
+                    // the shadow rays went to the surfaces the ray grid saw; whatever the picture shows in front of
+                    // them (particles, grass, a mob's real shape) is lit
+                    float[] rayDepth = DepthUpsampler.upsample(grid, gw, gh, guide, w, h);
+                    for (int i = 0; i < shadow.length; i++) {
+                        if (seen[i] < rayDepth[i] * 0.85f - 0.2f) shadow[i] = 1;
+                    }
+                }
+                var view = rays.view();
+                double fl = Math.sqrt(view.fx() * view.fx() + view.fy() * view.fy() + view.fz() * view.fz());
+                float[] own = FlashLight.perPixel(seen, w, h, view, FlashLight.position(view, OWN_FLASH_ABOVE_M),
+                        new double[]{view.fx() / fl, view.fy() / fl, view.fz() / fl}, params.extras().flashAt1m(), shadow);
+                params = params.withExtras(params.extras().withOwnFlash(own));
+                timer.mark("own flash");
             }
             if (Boolean.getBoolean("realcamera.debugDumps")) {
                 debugDump(guide, depth, gpu ? emitters : null, w, h);
