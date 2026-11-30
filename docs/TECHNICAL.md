@@ -95,7 +95,9 @@ ModDevGradle, маппинги Mojang + Parchment (2024.11.17). Пакет `dev.
 **Автотесты в игре.** `runClientAutotest` запускает клиент в `run-autotest/`, сам создаёт мир, строит сцену, снимает,
 печатает и т. д. Результат — строки `[autotest] PASS/FAIL` в логе, скриншоты в
 `run-autotest/screenshots/autotest/`, снимки в `run-autotest/screenshots/realcamera/<дата>/`. Сценарии:
-`stage1`…`stage8`, `dof`, `pose`. Флаги: `-PcaptureWarmup=N` (кадры прогрева), `-Pviewer=jei|emi|rei`,
+`stage1`…`stage8`, `dof`, `ev` (серия кадров на закате), `pose`. Их код лежит отдельно, в `src/autotest/java`: он
+собирается вместе с `build`, подключается только к `runClientAutotest` и в jar мода не попадает. Флаги:
+`-PcaptureWarmup=N` (кадры прогрева), `-Pviewer=jei|emi|rei`,
 системные свойства `realcamera.fastLab` (лаборатория ×10 быстрее), `realcamera.debugDumps` (сырой кадр и карта
 глубины рядом с каждым снимком). Шейдерпаки, требующие `#version … compatibility` (IterationT), на Mesa
 запускаются только с `allow_glsl_compat_shaders=true`.
@@ -112,7 +114,7 @@ dev.hackdanel.realcamera
   spec/                      record-спецификации каталога (CameraBodySpec, LensSpec, FilmStockSpec, …)
   component/                 data-компоненты (CameraParts, CameraSettings, CameraWear, FilmRoll, PrintData, …)
   camera/                    OpticalChain, CameraHelper, CameraRef, Specs
-  optics/                    чистая математика: Exposure, ExposureScales, Optics
+  optics/                    чистая математика: Exposure, ExposureScales, Optics, AfPoints
   processing/                чистый конвейер: ImagePipeline, ImageParams, MotionBlur, DepthUpsampler, FilmLook,
                              PhotoEditor, EditSettings, RawFile, ExifWriter, JpegCodec
   photo/                     серверное хранилище: PhotoStorage, PhotoIndex, CardStorage, PhotoMeta, FilmLab
@@ -131,10 +133,9 @@ dev.hackdanel.realcamera
     editor/                  EditSession (рабочий поток редактора)
     photo/                   PhotoCache, PhotoUploader, LocalOriginals, CardListings
     compat/                  JeiPlugin, EmiPlugin, ReiPlugin, RecipeViews
-    dev/                     автотесты
 ```
 
-**Разделение клиента и сервера.** Один source set. Клиентский код подключается через `@Mod(dist = Dist.CLIENT)` и
+**Разделение клиента и сервера.** Код мода — один source set (автотесты — отдельный). Клиентский код подключается через `@Mod(dist = Dist.CLIENT)` и
 `@EventBusSubscriber(value = Dist.CLIENT)`. Общий код обращается к клиенту только через интерфейс `ClientBridge`
 (реализация `client/ClientBridgeImpl`): так выделенный сервер никогда не загружает клиентские классы. Пакеты
 сервер→клиент регистрируются в общем коде и передаются через `ClientBridge.handlePayload`.

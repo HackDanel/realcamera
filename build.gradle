@@ -17,6 +17,16 @@ sourceSets.main.resources {
     exclude("src/generated/**/.cache")
 }
 
+// The unattended in-game test scenarios: part of the mod only in runClientAutotest, never in the released jar.
+sourceSets {
+    autotest {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+// 'build' compiles them too, so they cannot silently fall behind the mod's code
+tasks.named('check') { dependsOn 'compileAutotestJava' }
+
 repositories {
     exclusiveContent {
         forRepository {
@@ -51,6 +61,17 @@ neoForge {
         minecraftVersion = project.parchment_minecraft_version
     }
 
+    mods {
+        "${mod_id}" {
+            sourceSet(sourceSets.main)
+        }
+        // the same mod with the test scenarios inside
+        realcameraWithAutotest {
+            sourceSet(sourceSets.main)
+            sourceSet(sourceSets.autotest)
+        }
+    }
+
     runs {
         client {
             client()
@@ -67,6 +88,8 @@ neoForge {
         // Unattended capture check: ./gradlew runClientAutotest
         clientAutotest {
             client()
+            sourceSet = sourceSets.autotest
+            loadedMods = [mods.realcameraWithAutotest]
             gameDirectory = project.file('run-autotest')
             systemProperty 'realcamera.autotest', project.findProperty('autotest') ?: 'stage1'
             systemProperty 'realcamera.fastLab', 'true'
@@ -96,14 +119,11 @@ neoForge {
         }
 
         configureEach {
+            if (name != 'clientAutotest') {
+                loadedMods = [mods."${project.mod_id}"]
+            }
             systemProperty 'forge.logging.markers', 'REGISTRIES'
             logLevel = org.slf4j.event.Level.DEBUG
-        }
-    }
-
-    mods {
-        "${mod_id}" {
-            sourceSet(sourceSets.main)
         }
     }
 
