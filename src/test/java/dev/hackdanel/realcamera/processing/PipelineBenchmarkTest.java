@@ -16,6 +16,10 @@ class PipelineBenchmarkTest {
     private static final int W = 3840, H = 2560;
 
     private static int[] scene() {
+        return scene(W, H);
+    }
+
+    private static int[] scene(int W, int H) {
         SplittableRandom r = new SplittableRandom(7);
         int[] rgb = new int[W * H];
         for (int y = 0; y < H; y++) {
@@ -32,6 +36,10 @@ class PipelineBenchmarkTest {
     }
 
     private static float[] depth() {
+        return depth(W, H);
+    }
+
+    private static float[] depth(int W, int H) {
         float[] d = new float[W * H];
         for (int y = 0; y < H; y++) {
             for (int x = 0; x < W; x++) {
@@ -53,6 +61,47 @@ class PipelineBenchmarkTest {
         long t0 = System.nanoTime();
         r.run();
         System.out.printf("[bench]   %-26s %6d ms%n", label, (System.nanoTime() - t0) / 1_000_000);
+    }
+
+    /**
+     * Issue #37: the pipeline's own memory, apart from the game's, by frame size up to the largest sensors (4:3
+     * medium format 3840 × 2880, 6 × 6 film 3840 × 3840). Peak used heap sampled every 2 ms above what was in use
+     * before (garbage not yet collected included), also in "frames" of 3 floats per pixel.
+     */
+    @Test
+    void memoryBySize() throws Exception {
+        ImageParams p = ImageParams.neutral().withFocus(85, 1.8, 3).withNoise(8, 1, 1)
+                .withLens(new ImageParams.Lens(1.2, 1.8, 1.05, -0.03, 2, 1, 9, true, 0.5))
+                .withMotion(new ImageParams.Motion(3, 1, 0)).withSun(new ImageParams.Sun(0.4, 0.5, 1));
+        Runtime rt = Runtime.getRuntime();
+        for (int[] size : new int[][] {{2560, 1704}, {3840, 2560}, {3840, 2880}, {3840, 3840}}) {
+            int w = size[0], h = size[1];
+            int[] rgb = scene(w, h);
+            float[] depth = depth(w, h);
+            System.gc();
+            long before = rt.totalMemory() - rt.freeMemory();
+            long[] peak = {before};
+            var stop = new java.util.concurrent.atomic.AtomicBoolean();
+            Thread sampler = new Thread(() -> {
+                while (!stop.get()) {
+                    peak[0] = Math.max(peak[0], rt.totalMemory() - rt.freeMemory());
+                    try {
+                        Thread.sleep(2);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                }
+            });
+            sampler.start();
+            long t0 = System.nanoTime();
+            ImagePipeline.developLinear(ImagePipeline.toLinear(rgb), depth, null, w, h, p);
+            long ms = (System.nanoTime() - t0) / 1_000_000;
+            stop.set(true);
+            sampler.join();
+            double frameMb = w * (double) h * 3 * 4 / 1e6, peakMb = (peak[0] - before) / 1e6;
+            System.out.printf("[bench] memory %dx%d: %6d ms, frame %5.0f MB, peak above start %6.0f MB (%.1f frames)%n",
+                    w, h, ms, frameMb, peakMb, peakMb / frameMb);
+        }
     }
 
     @Test
