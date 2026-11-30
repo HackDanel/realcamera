@@ -989,9 +989,13 @@ public final class PhotoCapture {
         return Math.max(1, Math.min(16, 1 / Math.max(0.01, s.gameLight())));
     }
 
-    /** Exposure error, recomputed with the real time for bulb shots. */
+    /**
+     * Exposure error, recomputed with the real time for bulb shots. A timed long exposure keeps its nominal time:
+     * the accumulated frames are averaged, and the last one overshoots the time by up to a frame (0.34 s for 1/3 s
+     * at 3 frames/s made it a fifth of a stop brighter than the 1/6 s before it, issue #28).
+     */
     private static double exposureEv(Shot s, double seconds) {
-        double t = seconds > 0 ? seconds : s.exposure().seconds();
+        double t = s.seconds() < 0 && seconds > 0 ? seconds : s.exposure().seconds();
         return s.sceneEv() - s.metering().lossEv() - Exposure.cameraEv(s.exposure().fNumber(), t, s.exposure().iso());
     }
 
