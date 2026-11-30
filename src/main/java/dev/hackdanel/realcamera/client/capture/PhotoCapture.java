@@ -29,6 +29,7 @@ import dev.hackdanel.realcamera.processing.ImageParams;
 import dev.hackdanel.realcamera.processing.LayeredDepth;
 import dev.hackdanel.realcamera.processing.LightSources;
 import dev.hackdanel.realcamera.processing.ShadeMap;
+import dev.hackdanel.realcamera.processing.StageTimer;
 import dev.hackdanel.realcamera.processing.ImagePipeline;
 import dev.hackdanel.realcamera.processing.JpegCodec;
 import dev.hackdanel.realcamera.spec.ColorProfileSpec;
@@ -121,6 +122,8 @@ public final class PhotoCapture {
 
     private static final class Active {
         final Shot shot;
+        /** From the first capture frame to the upload. */
+        final StageTimer timer = new StageTimer();
         final boolean savedHideGui;
         final net.minecraft.world.entity.Entity savedCamera;
         final int origW, origH, w, h;
@@ -279,6 +282,7 @@ public final class PhotoCapture {
         // a long lens shows animals far beyond the normal entity draw distance (the server's analysis assumes 4x)
         active.savedViewScale = net.minecraft.world.entity.Entity.getViewScale();
         net.minecraft.world.entity.Entity.setViewScale(Math.max(active.savedViewScale, 4));
+        active.timer.mark("resize");
     }
 
     @SubscribeEvent
@@ -291,12 +295,15 @@ public final class PhotoCapture {
             // The frame is about to be shown on screen at its own (sensor) size, so the window would show a
             // magnified corner of it, a jump of the view. Show the shutter blackout instead.
             blackout(Minecraft.getInstance().getMainRenderTarget());
+            a.timer.mark("warm-up frame");
             return;
         }
         Minecraft mc = Minecraft.getInstance();
         if (!a.shot.longExposure()) {
             active = null;
+            a.timer.mark("rest of frame");
             NativeImage image = Screenshot.takeScreenshot(mc.getMainRenderTarget());
+            a.timer.mark("read colour");
             if (image.getWidth() != a.fw || image.getHeight() != a.fh) {
                 // the window was resized meanwhile: no usable frame
                 image.close();
@@ -308,17 +315,21 @@ public final class PhotoCapture {
             CameraRays rays = rays(mc, a.shot);
             float[][] grids = rays.grids(gw, gh, true);
             Shot shot = a.shot.withField(rays.motionField());
+            a.timer.mark("ray grids");
             // other photographers' flashes that fired while this (short) exposure was open
             long now = System.nanoTime(), open = (long) (Math.max(0, a.shot.seconds()) * 1e9);
             float[] remote = null;
             for (RemoteFlash f : recentFlashes) {
                 if (now - f.nanos() <= open) remote = add(remote, flashGrid(rays, grids[0], gw, gh, a.shot, f));
             }
+            if (remote != null) a.timer.mark("other flashes");
             finish(mc, a);
+            a.timer.mark("restore window");
             int[] rgb = toRgb(image, a.cx, a.cy, a.w, a.h);
             image.close();
-            submit(mc, shot, rgb, null, a.w, a.h, grids[0], grids[1], grids[4], grids[2], a.gpuDepth, layers(a, grids[3]), gw, gh,
-                    a.shot.seconds(), remote, a.pack, rays);
+            a.timer.mark("to RGB");
+            submit(mc, new Frame(shot, rgb, null, a.w, a.h, grids[0], grids[1], grids[4], grids[2], a.gpuDepth,
+                    layers(a, grids[3]), gw, gh, a.shot.seconds(), remote, a.pack, rays, a.timer));
             return;
         }
         accumulateFrame(mc, a);
@@ -341,6 +352,7 @@ public final class PhotoCapture {
             return;
         }
         try {
+            a.timer.mark("render level");
             double pitch = a.shot.chain().shiftPitchDeg(a.shot.focal(), a.shot.settings());
             org.joml.Matrix4f proj = event.getProjectionMatrix();
             float[] full = readDepth(target.getDepthTextureId(), target.width, target.height, proj, pitch);
@@ -374,6 +386,7 @@ public final class PhotoCapture {
                 a.gpuOpaque = a.noResize ? crop(opaque, a.fw, a.cx, a.cy, a.w, a.h, 1) : opaque;
                 a.gpuSurface = a.noResize ? crop(surface, a.fw, a.cx, a.cy, a.w, a.h, 1) : surface;
             }
+            a.timer.mark("read depth");
         } catch (RuntimeException e) {
             RealCamera.LOGGER.warn("Could not read the depth buffer", e);
         }
@@ -437,6 +450,7 @@ public final class PhotoCapture {
             a.entityGrid = grids[2];
             a.kindGrid = grids[3];
             a.evGrid = grids[4];
+            a.timer.mark("ray grids");
             for (int i = 0; i < 2; i++) {
                 a.pbo[i] = GL15.glGenBuffers();
                 GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, a.pbo[i]);
@@ -465,6 +479,7 @@ public final class PhotoCapture {
             return;
         }
         active = null;
+        a.timer.mark("exposure, " + a.accumulated + " frames");
         GL15.glDeleteBuffers(a.pbo[0]);
         GL15.glDeleteBuffers(a.pbo[1]);
         finish(mc, a);
@@ -481,8 +496,9 @@ public final class PhotoCapture {
                         String.format(java.util.Locale.ROOT, "%.0f", Math.max(1, elapsed))), true);
             }
         }
-        submit(mc, a.shot, null, linear, a.w, a.h, a.depthGrid, a.lightGrid, a.evGrid, a.entityGrid, a.gpuDepth, layers(a, a.kindGrid),
-                a.gw, a.gh, elapsed, a.remote, a.pack, a.rays);
+        a.timer.mark("average and restore window");
+        submit(mc, new Frame(a.shot, null, linear, a.w, a.h, a.depthGrid, a.lightGrid, a.evGrid, a.entityGrid, a.gpuDepth,
+                layers(a, a.kindGrid), a.gw, a.gh, elapsed, a.remote, a.pack, a.rays, a.timer));
     }
 
     /** Sum one frame (GL rows are bottom-up) into the float buffer in linear light. */
@@ -645,20 +661,36 @@ public final class PhotoCapture {
                 : new DepthStack(a.gpuOpaque, a.gpuSurface, kind, a.inWater);
     }
 
-    private static void submit(Minecraft mc, Shot shot, int[] rgb, float[] linear, int w, int h, float[] grid,
-                               float[] lightGrid, float[] evGrid, float[] entityGrid, float[] gpuDepth,
-                               @javax.annotation.Nullable DepthStack layers, int gw, int gh, double actualSeconds, float[] remote, boolean pack, CameraRays rays) {
-        LightSources.Found emitters = lightSources(shot, rays, rgb, linear, gpuDepth, w, h, pack);
+    /**
+     * A captured frame on its way to the developer: the pixels ({@code rgb}, or {@code linear} for a long exposure),
+     * the ray grids ({@code gw} x {@code gh}), the GPU depth and what else was read on the render thread.
+     * {@code seconds} is the real exposure time (bulb).
+     */
+    private record Frame(Shot shot, int[] rgb, float[] linear, int w, int h, float[] depthGrid, float[] lightGrid,
+                         float[] evGrid, float[] entityGrid, float[] gpuDepth, @javax.annotation.Nullable DepthStack layers,
+                         int gw, int gh, double seconds, float[] remote, boolean pack,
+                         @javax.annotation.Nullable CameraRays rays, StageTimer timer) {}
+
+    /** What the developer needs besides the frame, taken from the game on the render thread. */
+    private record Developer(@javax.annotation.Nullable LightSources.Found emitters, ColorProfileSpec profile,
+                             @javax.annotation.Nullable dev.hackdanel.realcamera.spec.FilmStockSpec film, String artist,
+                             int maxUpload) {}
+
+    private static void submit(Minecraft mc, Frame frame) {
+        Shot shot = frame.shot();
+        LightSources.Found emitters = lightSources(shot, frame.rays(), frame.rgb(), frame.linear(), frame.gpuDepth(),
+                frame.w(), frame.h(), frame.pack());
+        frame.timer().mark("find light sources");
         ColorProfileSpec profile = Specs.profile(mc.level.registryAccess(), shot.chain().body(), shot.settings().profile())
                 .orElse(null);
         String artist = mc.getUser().getName();
         int maxUpload = ServerConfig.MAX_UPLOAD_RESOLUTION.get();
         dev.hackdanel.realcamera.spec.FilmStockSpec film = shot.chain().body().isFilm()
                 ? dev.hackdanel.realcamera.client.camera.Viewfinder.filmStock() : null;
+        Developer env = new Developer(emitters, profile, film, artist, maxUpload);
         developing++;
         // development uses half the cores: the game keeps rendering smoothly (and a burst keeps its pace)
-        WORKER.execute(() -> DEVELOP_POOL.submit(() -> develop(shot, rgb, linear, w, h, grid, lightGrid, evGrid, entityGrid, gpuDepth, layers,
-                gw, gh, actualSeconds, remote, pack, emitters, profile, film, artist, maxUpload, rays)).join());
+        WORKER.execute(() -> DEVELOP_POOL.submit(() -> develop(frame, env)).join());
     }
 
     /**
@@ -684,12 +716,21 @@ public final class PhotoCapture {
 
     // ------------------------------------------------------------------ worker thread
 
-    private static void develop(Shot s, int[] rgb, float[] linear, int w, int h, float[] grid, float[] lightGrid,
-                                float[] evGrid, float[] entityGrid, float[] gpuDepth, @javax.annotation.Nullable DepthStack layers,
-                                int gw, int gh, double seconds, float[] remote,
-                                boolean pack, @javax.annotation.Nullable LightSources.Found emitters, ColorProfileSpec profile,
-                                @javax.annotation.Nullable dev.hackdanel.realcamera.spec.FilmStockSpec film, String artist,
-                                int maxUpload, @javax.annotation.Nullable CameraRays rays) {
+    private static void develop(Frame frame, Developer env) {
+        StageTimer timer = frame.timer();
+        timer.mark("wait for developer");
+        Shot s = frame.shot();
+        int[] rgb = frame.rgb();
+        float[] linear = frame.linear();
+        int w = frame.w(), h = frame.h(), gw = frame.gw(), gh = frame.gh();
+        float[] grid = frame.depthGrid(), lightGrid = frame.lightGrid(), evGrid = frame.evGrid();
+        float[] entityGrid = frame.entityGrid(), gpuDepth = frame.gpuDepth(), remote = frame.remote();
+        DepthStack layers = frame.layers();
+        double seconds = frame.seconds();
+        boolean pack = frame.pack();
+        CameraRays rays = frame.rays();
+        LightSources.Found emitters = env.emitters();
+        var film = env.film();
         long t0 = System.nanoTime();
         try {
             int[] guide = rgb != null ? rgb : ImagePipeline.toSrgb(linear);
@@ -713,21 +754,23 @@ public final class PhotoCapture {
             if (gpu && layers != null) {
                 float[] surf = layers.surface();
                 // the opaque frame of stained glass stays a surface of its own, where the glass is
-                java.util.function.IntPredicate frame = rays == null ? null : i -> {
+                java.util.function.IntPredicate glassFrame = rays == null ? null : i -> {
                     double u = ((i % w) + 0.5) * 2 / w - 1, v = 1 - ((i / w) + 0.5) * 2 / h;
                     var p = rays.point(u, v, surf[i]);
                     return LayeredDepth.onGlassFrame(p.x, p.y, p.z);
                 };
-                depth = LayeredDepth.combine(depth, layers.opaque(), surf, layers.kind(), gw, gh, w, h, layers.inWater(), frame);
+                depth = LayeredDepth.combine(depth, layers.opaque(), surf, layers.kind(), gw, gh, w, h, layers.inWater(), glassFrame);
             }
+            timer.mark("depth map");
             RealCamera.LOGGER.debug("Depth map: {}", gpu ? "GPU depth buffer" : gpuDepth == null ? "ray grid" : "ray grid (GPU depth rejected: " + DepthUpsampler.lastCheck + ")");
             float[] light = lightGrid == null ? null : DepthUpsampler.upsample(lightGrid, gw, gh, guide, w, h);
-            ImageParams params = params(s, profile, film, w, h, seconds);
+            ImageParams params = params(s, env.profile(), film, w, h, seconds);
             if (remote != null) {
                 params = params.withExtras(params.extras().withOtherFlash(DepthUpsampler.upsample(remote, gw, gh, guide, w, h)));
             }
             if (Boolean.getBoolean("realcamera.debugDumps")) {
                 debugDump(guide, depth, gpu ? emitters : null, w, h);
+                timer.mark("debug dump");
             }
             float[] img = linear != null ? linear : ImagePipeline.toLinear(rgb);
             // A correct exposure puts the metered area at middle grey, however dimly the game drew it: a moonlit
@@ -739,7 +782,9 @@ public final class PhotoCapture {
                     s.metering().albedo(), lightScale) : lightScale;
             if (pack) RealCamera.LOGGER.debug("Shader pack exposure: x{} (light curve x{})", relight, lightScale);
             if (relight != 1) {
-                for (int i = 0; i < img.length; i++) img[i] *= relight;
+                java.util.stream.IntStream.range(0, h).parallel().forEach(y -> {
+                    for (int i = y * w * 3, end = i + w * 3; i < end; i++) img[i] *= relight;
+                });
             }
             // each part of the picture at its real light: shade and rooms darker, the sunlit part brighter than the
             // game's flat light curve drew them (a shader pack draws its own shading: left alone)
@@ -747,13 +792,17 @@ public final class PhotoCapture {
             if (!pack && evGrid != null && lightGrid != null) {
                 float[] fac = ShadeMap.factors(evGrid, lightGrid, s.sceneEv(), s.gameLight());
                 shade = DepthUpsampler.upsample(fac, gw, gh, guide, w, h);
-                for (int i = 0, n = w * h; i < n; i++) {
-                    float f = shade[i];
-                    img[i * 3] *= f;
-                    img[i * 3 + 1] *= f;
-                    img[i * 3 + 2] *= f;
-                }
+                float[] factor = shade;
+                java.util.stream.IntStream.range(0, h).parallel().forEach(y -> {
+                    for (int i = y * w, end = i + w; i < end; i++) {
+                        float f = factor[i];
+                        img[i * 3] *= f;
+                        img[i * 3 + 1] *= f;
+                        img[i * 3 + 2] *= f;
+                    }
+                });
             }
+            timer.mark("relight and shade");
             // lamps and flames back to their real brightness (the game drew them no brighter than white), before the
             // depth of field spreads them into bokeh discs
             int raised = LightSources.restore(img, gpu ? emitters : null, s.sceneEv(), relight); // found from that depth
@@ -763,13 +812,17 @@ public final class PhotoCapture {
                 // the light on each surface, in step with the picture (flash reads the surface colour from it)
                 for (int i = 0; i < light.length; i++) light[i] *= lightScale * (shade == null ? 1 : shade[i]);
             }
-            float[] sensor = ImagePipeline.developSensor(img, depth, light, w, h, params);
+            timer.mark("restore light sources");
+            float[] sensor = ImagePipeline.developSensor(img, depth, light, w, h, params, timer);
             int format = film != null ? CameraSettings.FORMAT_JPEG : s.settings().fileFormat();
             float[] rawData = format != CameraSettings.FORMAT_JPEG && ClientConfig.AUTO_EXPORT.get() ? sensor.clone() : null;
+            if (rawData != null) timer.mark("RAW copy");
             if (film == null && s.settings().lensCorrection()) {
                 sensor = ImagePipeline.correctLens(sensor, w, h, params);
+                timer.mark("lens correction");
             }
             float[] finished = ImagePipeline.finish(sensor, params);
+            timer.mark("image processor");
             if (film != null) {
                 double scale = w / 2560.0;
                 dev.hackdanel.realcamera.processing.FilmLook.halation(finished, w, h, film.grain().halation());
@@ -779,8 +832,10 @@ public final class PhotoCapture {
                 dev.hackdanel.realcamera.processing.FilmLook.grain(finished, w, h,
                         film.grain().amount() * (1 + under * 0.4) * Math.sqrt(enlarge), film.grain().size() * scale * 2 * enlarge,
                         params.seed());
+                timer.mark("film look");
             }
             int[] developed = ImagePipeline.toSrgb(finished);
+            timer.mark("to sRGB");
 
             float quality = s.settings().quality() == CameraSettings.QUALITY_NORMAL ? 0.8f : 0.93f;
             LocalDateTime now = LocalDateTime.now();
@@ -789,26 +844,36 @@ public final class PhotoCapture {
                 Path base = exportBase(s, now);
                 if (format != CameraSettings.FORMAT_RAW) {
                     byte[] full = ExifWriter.insert(JpegCodec.encode(developed, w, h, quality),
-                            exif(s, artist, now, w, h, seconds));
+                            exif(s, env.artist(), now, w, h, seconds));
                     localJpeg = base.resolveSibling(base.getFileName() + ".JPG");
                     Files.write(localJpeg, full);
+                    timer.mark("export JPEG");
                 }
                 if (rawData != null) {
                     localRaw = base.resolveSibling(base.getFileName() + ".DNG");
-                    writeRaw(localRaw, rawData, w, h, s, params, seconds, exif(s, artist, now, w, h, seconds));
+                    writeRaw(localRaw, rawData, w, h, s, params, seconds, exif(s, env.artist(), now, w, h, seconds));
+                    timer.mark("export DNG");
                 }
             }
             int[] size = new int[2];
-            int[] small = ImagePipeline.downscale(developed, w, h, maxUpload, size);
+            int[] small = ImagePipeline.downscale(developed, w, h, env.maxUpload(), size);
             byte[] upload = JpegCodec.encode(small, size[0], size[1], 0.85f);
+            timer.mark("upload copy");
             PhotoMeta meta = meta(s, size[0], size[1], seconds);
             RealCamera.LOGGER.debug("Developed {}x{} in {} ms (upload {} KB)", w, h,
                     (System.nanoTime() - t0) / 1_000_000, upload.length / 1024);
+            logStages(w, h, timer);
             Path jpegFile = localJpeg, rawFile = localRaw;
             Minecraft.getInstance().execute(() -> {
                 developing--;
                 PhotoUploader.upload(s.ref(), meta, upload, s.settings().quality(), format, film != null, s.nonce(),
-                        id -> LocalOriginals.put(id, jpegFile, rawFile));
+                        id -> {
+                            LocalOriginals.put(id, jpegFile, rawFile);
+                            timer.mark("upload");
+                            if (StageTimer.PROFILE) {
+                                RealCamera.LOGGER.info("Shot uploaded: {}", timer.summary());
+                            }
+                        });
             });
         } catch (IOException | RuntimeException e) {
             RealCamera.LOGGER.error("Developing photo failed", e);
@@ -819,6 +884,14 @@ public final class PhotoCapture {
                             Component.translatable("message.realcamera.develop_failed"), true);
                 }
             });
+        }
+    }
+
+    private static void logStages(int w, int h, StageTimer timer) {
+        if (StageTimer.PROFILE) {
+            RealCamera.LOGGER.info("Shot stages {}x{}: {}", w, h, timer.summary());
+        } else {
+            RealCamera.LOGGER.debug("Shot stages {}x{}: {}", w, h, timer.summary());
         }
     }
 

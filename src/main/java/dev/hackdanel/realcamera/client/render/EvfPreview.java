@@ -271,7 +271,7 @@ public final class EvfPreview {
             fg = filter.g();
             fb = filter.b();
         }
-        var extras = new ImageParams.Extras(0, 1, false, fr, fg, fb, 0, 0, new float[0])
+        var extras = ImageParams.NO_EXTRAS.withColourFilter(fr, fg, fb)
                 .withFilterEffects(0, filter != null && "gnd".equals(filter.kind()) ? filter.gndStops() : 0, 0);
         var profile = Specs.profile(regs, Viewfinder.body(), settings.profile()).orElse(null);
         ImageParams p = PhotoCapture.digitalParams(Viewfinder.chain(), settings, exp, Viewfinder.focal(),

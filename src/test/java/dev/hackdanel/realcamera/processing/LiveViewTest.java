@@ -59,7 +59,7 @@ class LiveViewTest {
     @Test
     void dimSceneProfileFilterAndGndMatchThePipeline() {
         var colour = new ImageParams.Colour(1.15, 1, 0.8, 1.3, 1.2, false, 1.05, 1, 0.95, 0.03);
-        var extras = new ImageParams.Extras(0, 1, false, 1, 0.8, 0.5, 0, 0, new float[0]).withFilterEffects(0, 2, 0);
+        var extras = ImageParams.NO_EXTRAS.withColourFilter(1, 0.8, 0.5).withFilterEffects(0, 2, 0);
         check(params(0.7, 11, 8, colour, extras), 9.5, true);
         check(params(-1.3, 14, 2, colour, extras), 1, false);
     }

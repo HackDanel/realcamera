@@ -81,6 +81,13 @@ class PipelineBenchmarkTest {
         stage("noise", () -> ImagePipeline.noise(img.clone(), W, H, base));
         stage("finish", () -> ImagePipeline.finish(img.clone(), base));
         stage("toSrgb", () -> ImagePipeline.toSrgb(img));
+        // the whole portrait as a shot goes through it, stage by stage
+        StageTimer timer = new StageTimer(System::nanoTime, () -> {
+            Runtime r = Runtime.getRuntime();
+            return r.totalMemory() - r.freeMemory();
+        });
+        ImagePipeline.developSensor(ImagePipeline.toLinear(rgb), depth, null, W, H, base, timer);
+        System.out.println("[bench] " + timer.summary());
         assertTrue(dof + swirl + fisheye + sharp < 120_000, "far too slow");
     }
 }

@@ -123,6 +123,8 @@ neoForge {
                 loadedMods = [mods."${project.mod_id}"]
             }
             systemProperty 'forge.logging.markers', 'REGISTRIES'
+            // -Pprofile=true: every shot's stages, times and memory in the log
+            systemProperty 'realcamera.profile', project.findProperty('profile') ?: 'false'
             logLevel = org.slf4j.event.Level.DEBUG
         }
     }

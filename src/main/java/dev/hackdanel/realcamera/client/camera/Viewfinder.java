@@ -1496,8 +1496,9 @@ public final class Viewfinder {
             double recycle = dev.hackdanel.realcamera.camera.Specs.flash(regs, parts.flash()).map(f -> f.recycleS()).orElse(3f);
             flashReadyMs = System.currentTimeMillis() + (long) (recycle * 1000 * Math.max(0.1, power));
         }
-        var extras = new ImageParams.Extras(flashAt1m, flashTop, cpl, fr, fg, fb, Math.min(1, fog), decenter, dust,
-                settings.flashMode() == CameraSettings.FLASH_REAR);
+        var extras = ImageParams.NO_EXTRAS.withFlash(flashAt1m, flashTop).withPolariser(cpl).withColourFilter(fr, fg, fb)
+                .withWear(Math.min(1, fog), decenter, dust)
+                .withRearCurtain(settings.flashMode() == CameraSettings.FLASH_REAR);
         if (filter != null) {
             extras = extras.withFilterEffects("mist".equals(filter.kind()) ? filter.mist() : 0,
                     "gnd".equals(filter.kind()) ? filter.gndStops() : 0, "star".equals(filter.kind()) ? filter.starPoints() : 0);

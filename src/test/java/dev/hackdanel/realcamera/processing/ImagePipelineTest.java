@@ -216,7 +216,7 @@ class ImagePipelineTest {
         for (int i = 0; i < depth.length; i++) depth[i] = (i % w) < w / 2 ? 1.5f : 8f;
         float[] light = new float[w * h];
         java.util.Arrays.fill(light, 0.05f);
-        ImageParams p = ImageParams.neutral().withExtras(new ImageParams.Extras(2.0, 1, false, 1, 1, 1, 0, 0, new float[0]));
+        ImageParams p = ImageParams.neutral().withExtras(ImageParams.NO_EXTRAS.withFlash(2.0, 1));
         int[] out = ImagePipeline.develop(dark, depth, light, w, h, p);
         int near = red(out[10 * w + 5]), far = red(out[10 * w + 35]);
         assertTrue(near > far + 40, "near " + near + " far " + far);
@@ -231,7 +231,7 @@ class ImagePipelineTest {
         java.util.Arrays.fill(light, 0.05f);
         float[] other = new float[w * h];
         for (int i = 0; i < other.length; i++) other[i] = (i % w) < w / 2 ? 0.5f : 0f; // right half in shadow
-        var extras = new ImageParams.Extras(0, 1, false, 1, 1, 1, 0, 0, new float[0]).withOtherFlash(other);
+        var extras = ImageParams.NO_EXTRAS.withOtherFlash(other);
         int[] out = ImagePipeline.develop(flat(w, h, 0x101010), depth, light, w, h, ImageParams.neutral().withExtras(extras));
         int lit = red(out[10 * w + 5]), dark = red(out[10 * w + 35]);
         assertTrue(lit > dark + 40, "lit " + lit + " shadow " + dark);
@@ -244,7 +244,7 @@ class ImagePipelineTest {
         java.util.Arrays.fill(depth, 1.5f);
         float[] light = new float[w * h];
         java.util.Arrays.fill(light, 0.05f); // dark scene: the flash is the main light
-        ImageParams p = ImageParams.neutral().withExtras(new ImageParams.Extras(2.0, 0.5, false, 1, 1, 1, 0, 0, new float[0]));
+        ImageParams p = ImageParams.neutral().withExtras(ImageParams.NO_EXTRAS.withFlash(2.0, 0.5));
         int[] out = ImagePipeline.develop(flat(w, h, 0x101010), depth, light, w, h, p);
         assertTrue(red(out[5 * w + 10]) > red(out[35 * w + 10]) + 30, "bottom half has no flash");
     }
@@ -252,7 +252,7 @@ class ImagePipelineTest {
     @Test
     void dustShowsOnlyStoppedDown() {
         float[] dust = {0, 0, 0.1f};
-        var extras = new ImageParams.Extras(0, 1, false, 1, 1, 1, 0, 0, dust);
+        var extras = ImageParams.NO_EXTRAS.withWear(0, 0, dust);
         int[] open = ImagePipeline.develop(flat(40, 40, 0xC0C0C0), null, 40, 40,
                 ImageParams.neutral().withFocus(50, 2.8, 1e9).withExtras(extras));
         int[] closed = ImagePipeline.develop(flat(40, 40, 0xC0C0C0), null, 40, 40,
@@ -269,7 +269,7 @@ class ImagePipelineTest {
                 ImageParams.neutral().lens(), ImageParams.STILL, ImageParams.NO_SUN, mono, ImageParams.NO_EXTRAS, 1);
         int base = red(ImagePipeline.develop(blue, null, 4, 4, plain)[0]);
         int filtered = red(ImagePipeline.develop(blue, null, 4, 4,
-                plain.withExtras(new ImageParams.Extras(0, 1, false, 1, 0.35, 0.1, 0, 0, new float[0])))[0]);
+                plain.withExtras(ImageParams.NO_EXTRAS.withColourFilter(1, 0.35, 0.1)))[0]);
         assertTrue(filtered < base - 20, base + " -> " + filtered);
     }
 
