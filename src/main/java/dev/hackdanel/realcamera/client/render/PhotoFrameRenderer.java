@@ -76,7 +76,7 @@ public class PhotoFrameRenderer extends EntityRenderer<PhotoFrameEntity> {
 
         PrintData print = frame.print().get(RCComponents.PRINT.get());
         if (print != null) {
-            PhotoCache.Entry e = PhotoCache.get(print.photo().id());
+            PhotoCache.Entry e = PhotoCache.get(print.photo().id(), print.missingInks());
             if (e.state() == PhotoCache.State.READY && e.texture() != null) {
                 // cover-crop the picture to the window
                 float areaAspect = (px1 - px0) / (py1 - py0);
@@ -92,8 +92,7 @@ public class PhotoFrameRenderer extends EntityRenderer<PhotoFrameEntity> {
                     v1 = 1 - v0;
                 }
                 VertexConsumer photo = buffers.getBuffer(RenderType.entitySolid(e.texture()));
-                QuadHelper.rectZ(p, photo, px0, py0, px1, py1, zPhoto, true, u0, v0, u1, v1,
-                        PrintTint.color(print.missingInks()), light);
+                QuadHelper.rectZ(p, photo, px0, py0, px1, py1, zPhoto, true, u0, v0, u1, v1, 0xFFFFFFFF, light);
             } else {
                 QuadHelper.rectZ(p, solid, px0, py0, px1, py1, zPhoto, true, plain.getU0(), plain.getV0(),
                         plain.getU1(), plain.getV1(), 0xFF5A5A5A, light);

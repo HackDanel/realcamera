@@ -72,6 +72,15 @@ public class PhotoPrintItem extends Item {
                 lines.add(line.withStyle(ChatFormatting.GRAY));
             }
         });
+        if (print.missingInks() != 0) {
+            StringBuilder missing = new StringBuilder();
+            if ((print.missingInks() & PrintData.INK_C) != 0) missing.append(" C");
+            if ((print.missingInks() & PrintData.INK_M) != 0) missing.append(" M");
+            if ((print.missingInks() & PrintData.INK_Y) != 0) missing.append(" Y");
+            if ((print.missingInks() & PrintData.INK_K) != 0) missing.append(" K");
+            lines.add(Component.translatable("tooltip.realcamera.print.missing", missing.toString().trim())
+                    .withStyle(ChatFormatting.RED));
+        }
         if (!print.caption().isEmpty()) {
             lines.add(Component.literal("«" + print.caption() + "»").withStyle(ChatFormatting.WHITE));
         }
