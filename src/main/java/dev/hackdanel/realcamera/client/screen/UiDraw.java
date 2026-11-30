@@ -53,7 +53,12 @@ public final class UiDraw {
      * placeholder while the picture is not available.
      */
     public static void photo(GuiGraphics g, UUID id, int x, int y, int w, int h) {
-        PhotoCache.Entry e = PhotoCache.get(id);
+        photo(g, id, 0, x, y, w, h);
+    }
+
+    /** Same as {@link #photo(GuiGraphics, UUID, int, int, int, int)}, with unavailable print inks removed. */
+    public static void photo(GuiGraphics g, UUID id, int missingInks, int x, int y, int w, int h) {
+        PhotoCache.Entry e = PhotoCache.get(id, missingInks);
         if (e.state() == PhotoCache.State.READY && e.texture() != null) {
             double s = Math.min((double) w / e.width(), (double) h / e.height());
             int dw = (int) Math.round(e.width() * s), dh = (int) Math.round(e.height() * s);

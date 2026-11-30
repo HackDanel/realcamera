@@ -3,8 +3,10 @@ package dev.hackdanel.realcamera.client.photo;
 import com.mojang.blaze3d.platform.NativeImage;
 import dev.hackdanel.realcamera.RealCamera;
 import dev.hackdanel.realcamera.config.ClientConfig;
+import dev.hackdanel.realcamera.component.PrintData;
 import dev.hackdanel.realcamera.network.Payloads;
 import dev.hackdanel.realcamera.processing.JpegCodec;
+import dev.hackdanel.realcamera.processing.InkMix;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -12,10 +14,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -55,8 +59,12 @@ public final class PhotoCache {
         }
     }
 
+    private record PrintKey(UUID photo, int missingInks) {}
+
     private static final Map<UUID, Entry> entries = new LinkedHashMap<>(64, 0.75f, true);
+    private static final Map<PrintKey, Entry> printEntries = new LinkedHashMap<>(16, 0.75f, true);
     private static final Map<UUID, Download> downloads = new HashMap<>();
+    private static final Set<UUID> requested = new HashSet<>();
     private static long vramBytes;
 
     private record Download(byte[][] parts, int[] received) {}
@@ -108,13 +116,27 @@ public final class PhotoCache {
         if (e == null) {
             e = new Entry();
             entries.put(id, e);
-            load(id, e);
+            load(id, 0, e);
         }
         e.lastUsed = Util.getMillis();
         return e;
     }
 
-    private static void load(UUID id, Entry e) {
+    /** A print variant with unavailable CMYK channels removed from the pixels. */
+    public static Entry get(UUID id, int missingInks) {
+        if (missingInks == 0) return get(id);
+        PrintKey key = new PrintKey(id, missingInks);
+        Entry e = printEntries.get(key);
+        if (e == null) {
+            e = new Entry();
+            printEntries.put(key, e);
+            load(id, missingInks, e);
+        }
+        e.lastUsed = Util.getMillis();
+        return e;
+    }
+
+    private static void load(UUID id, int missingInks, Entry e) {
         Path file = diskFile(id);
         Util.ioPool().execute(() -> {
             byte[] data = null;
@@ -125,10 +147,10 @@ public final class PhotoCache {
                 }
             }
             if (data != null) {
-                decodeAndUpload(id, data);
+                decodeAndUpload(id, missingInks, data);
             } else {
                 Minecraft.getInstance().execute(() -> {
-                    if (Minecraft.getInstance().getConnection() != null) {
+                    if (Minecraft.getInstance().getConnection() != null && requested.add(id)) {
                         PacketDistributor.sendToServer(new Payloads.RequestPhoto(id));
                     }
                 });
@@ -141,7 +163,7 @@ public final class PhotoCache {
         Entry e = entries.computeIfAbsent(id, k -> new Entry());
         e.lastUsed = Util.getMillis();
         writeDisk(id, jpeg);
-        Util.ioPool().execute(() -> decodeAndUpload(id, jpeg));
+        Util.ioPool().execute(() -> decodeAndUpload(id, 0, jpeg));
     }
 
     public static void onData(Payloads.PhotoData msg) {
@@ -160,18 +182,30 @@ public final class PhotoCache {
                 out.writeBytes(part);
             }
             byte[] jpeg = out.toByteArray();
+            requested.remove(msg.id());
             writeDisk(msg.id(), jpeg);
             completeWaiters(msg.id(), jpeg);
-            Util.ioPool().execute(() -> decodeAndUpload(msg.id(), jpeg));
+            var variants = printEntries.keySet().stream().filter(k -> k.photo().equals(msg.id())).toList();
+            Util.ioPool().execute(() -> {
+                decodeAndUpload(msg.id(), 0, jpeg);
+                variants.forEach(k -> decodeAndUpload(k.photo(), k.missingInks(), jpeg));
+            });
         }
     }
 
     public static void onGone(UUID id) {
         downloads.remove(id);
+        requested.remove(id);
         completeWaiters(id, null);
         Entry e = entries.computeIfAbsent(id, k -> new Entry());
         releaseTexture(e);
         e.state = State.GONE;
+        printEntries.forEach((key, entry) -> {
+            if (key.photo().equals(id)) {
+                releaseTexture(entry);
+                entry.state = State.GONE;
+            }
+        });
         Path file = diskFile(id);
         if (file != null) {
             Util.ioPool().execute(() -> {
@@ -183,7 +217,7 @@ public final class PhotoCache {
         }
     }
 
-    private static void decodeAndUpload(UUID id, byte[] jpeg) {
+    private static void decodeAndUpload(UUID id, int missingInks, byte[] jpeg) {
         NativeImage image;
         try {
             int[] size = new int[2];
@@ -192,6 +226,13 @@ public final class PhotoCache {
             for (int y = 0; y < size[1]; y++) {
                 for (int x = 0; x < size[0]; x++) {
                     int p = rgb[y * size[0] + x];
+                    if (missingInks != 0) {
+                        p = InkMix.apply(p,
+                                (missingInks & PrintData.INK_C) != 0,
+                                (missingInks & PrintData.INK_M) != 0,
+                                (missingInks & PrintData.INK_Y) != 0,
+                                (missingInks & PrintData.INK_K) != 0);
+                    }
                     // NativeImage stores ABGR
                     image.setPixelRGBA(x, y, 0xFF000000 | ((p & 0xFF) << 16) | (p & 0xFF00) | ((p >> 16) & 0xFF));
                 }
@@ -199,17 +240,23 @@ public final class PhotoCache {
         } catch (IOException | RuntimeException ex) {
             RealCamera.LOGGER.warn("Could not decode photo {}", id, ex);
             Minecraft.getInstance().execute(() -> {
-                Entry e = entries.get(id);
+                Entry e = missingInks == 0
+                        ? entries.get(id)
+                        : printEntries.get(new PrintKey(id, missingInks));
                 if (e != null) e.state = State.GONE;
             });
             return;
         }
         Minecraft.getInstance().execute(() -> {
-            Entry e = entries.computeIfAbsent(id, k -> new Entry());
+            Entry e = missingInks == 0
+                    ? entries.computeIfAbsent(id, k -> new Entry())
+                    : printEntries.computeIfAbsent(new PrintKey(id, missingInks), k -> new Entry());
             releaseTexture(e);
             DynamicTexture tex = new DynamicTexture(image);
             tex.setFilter(true, false);
-            ResourceLocation loc = RealCamera.id("photo/" + id);
+            ResourceLocation loc = missingInks == 0
+                    ? RealCamera.id("photo/" + id)
+                    : RealCamera.id("photo/" + id + "/ink_" + missingInks);
             Minecraft.getInstance().getTextureManager().register(loc, tex);
             e.texture = loc;
             e.width = image.getWidth();
@@ -234,7 +281,12 @@ public final class PhotoCache {
     private static void evict() {
         long budget = ClientConfig.TEXTURE_CACHE_MB.get() * 1024L * 1024L;
         long now = Util.getMillis();
-        Iterator<Map.Entry<UUID, Entry>> it = entries.entrySet().iterator();
+        evict(entries, budget, now);
+        evict(printEntries, budget, now);
+    }
+
+    private static <K> void evict(Map<K, Entry> map, long budget, long now) {
+        Iterator<Map.Entry<K, Entry>> it = map.entrySet().iterator();
         while (vramBytes > budget && it.hasNext()) {
             Entry e = it.next().getValue();
             if (e.state == State.READY && now - e.lastUsed > 3000) {
@@ -247,8 +299,11 @@ public final class PhotoCache {
     /** Forget everything in memory (on disconnect). The disk cache stays. */
     public static void clear() {
         entries.values().forEach(PhotoCache::releaseTexture);
+        printEntries.values().forEach(PhotoCache::releaseTexture);
         entries.clear();
+        printEntries.clear();
         downloads.clear();
+        requested.clear();
         byteWaiters.clear();
         vramBytes = 0;
     }

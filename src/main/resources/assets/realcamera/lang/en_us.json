@@ -106,6 +106,7 @@
   "tooltip.realcamera.card_usage": "%s photos · %s/%s GB · %s MB/s",
   "tooltip.realcamera.photo_author": "by %s, %s",
   "tooltip.realcamera.ink": "Ink: %s/%s",
+  "tooltip.realcamera.print.missing": "Printed without ink: %s",
   "tooltip.realcamera.frame_hint": "Place on a wall, then right click with a print. Sneak + right click: mat",
   "message.realcamera.frame.paper_too_small": "%s paper is too small for a %s×%s frame: it needs %s",
   "tooltip.realcamera.print_frame.max": "Wall frame: up to %s×%s",

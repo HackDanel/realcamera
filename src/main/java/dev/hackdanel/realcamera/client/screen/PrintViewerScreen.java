@@ -56,7 +56,7 @@ public class PrintViewerScreen extends Screen {
         int w = (int) Math.min(maxW, maxH * aspect), h = (int) Math.round(w / aspect);
         int x = (width - w) / 2, y = top + (maxH - h) / 2;
         g.fill(x - 6, y - 6, x + w + 6, y + h + 6, border);
-        UiDraw.photo(g, p.id(), x, y, w, h);
+        UiDraw.photo(g, p.id(), print.missingInks(), x, y, w, h);
         PhotoMeta.Exif e = p.exif();
         String line = String.format(Locale.ROOT, "%s · %s · %s   F%.1f   ISO %d   %.0f mm", p.authorName(),
                 DATE.format(Instant.ofEpochMilli(p.createdMillis())),

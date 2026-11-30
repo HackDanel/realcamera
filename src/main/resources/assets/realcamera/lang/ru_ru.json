@@ -106,6 +106,7 @@
   "tooltip.realcamera.card_usage": "%s фото · %s/%s ГБ · %s МБ/с",
   "tooltip.realcamera.photo_author": "автор %s, %s",
   "tooltip.realcamera.ink": "Чернила: %s/%s",
+  "tooltip.realcamera.print.missing": "Напечатано без чернил: %s",
   "tooltip.realcamera.frame_hint": "Повесь на стену и вставь фото (ПКМ). Shift+ПКМ: паспарту",
   "message.realcamera.frame.paper_too_small": "Бумага %s слишком мала для рамки %s×%s: нужна %s",
   "tooltip.realcamera.print_frame.max": "Рамка на стене: до %s×%s",
