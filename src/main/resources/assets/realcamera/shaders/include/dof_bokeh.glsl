@@ -4,7 +4,8 @@
 uniform vec4 Bokeh;      // blades, round (1) or polygon (0), style (BOKEH_*), photo frame half-diagonal / screen height
 uniform vec4 Character;  // spherical aberration (faded by stopping down), apodisation, mirror obstruction,
                          // barrel clipping (1 wide open .. 0 two stops down)
-uniform vec4 Dust;       // lens wear 0..1 (specks inside the discs, stronger onion rings), dust seed (BokehKernel.dust)
+uniform vec4 Dust;       // lens wear 0..1 (specks inside the discs, stronger onion rings), dust seed (BokehKernel.dust),
+                         // anamorphic squeeze (1 = spherical: upright oval discs)
 
 // distance to the disc edge in direction theta, for a disc of radius 1
 float rcEdgeFactor(float theta) {

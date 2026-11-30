@@ -130,6 +130,11 @@ public final class Viewfinder {
                 : CameraHelper.parts(cam).lens().getOrDefault(dev.hackdanel.realcamera.registry.RCComponents.DAMAGE.get(), 0f);
     }
 
+    /** Width : height of the picture (an anamorphic lens widens the sensor's). */
+    public static double frameAspect() {
+        return chain.frameAspect();
+    }
+
     public static OpticalChain chain() {
         return chain;
     }
@@ -231,7 +236,7 @@ public final class Viewfinder {
 
     /** The finder shows the working aperture (electronic finders always; an optical one with the preview held). */
     public static boolean stoppedDownView() {
-        return !"ovf".equals(body().viewfinder()) || dev.hackdanel.realcamera.client.RCKeys.DOF_PREVIEW.isDown();
+        return body().viewfinder() != dev.hackdanel.realcamera.spec.Finder.OVF || dev.hackdanel.realcamera.client.RCKeys.DOF_PREVIEW.isDown();
     }
 
     /** Near and far limits of acceptable sharpness (m, far may be infinite) and the hyperfocal distance (m). */
@@ -329,7 +334,7 @@ public final class Viewfinder {
 
     /** Rangefinders show more than the frame; the bright frame lines mark the picture. */
     public static double viewfinderOverscan() {
-        return "rangefinder".equals(body().viewfinder()) ? 1.35 : 1.0;
+        return body().viewfinder() == dev.hackdanel.realcamera.spec.Finder.RANGEFINDER ? 1.35 : 1.0;
     }
 
     /**
@@ -337,7 +342,7 @@ public final class Viewfinder {
      * Wider screens get side bars; narrower ones top/bottom bars.
      */
     public static double renderVfov(double screenAspect) {
-        double sensorAspect = sensor().aspect();
+        double sensorAspect = frameAspect();
         double tanV = Math.tan(Math.toRadians(sensorVfov()) / 2) * viewfinderOverscan();
         if (magnified) {
             tanV /= MAGNIFY;
@@ -367,7 +372,7 @@ public final class Viewfinder {
         lastYaw = yaw;
         lastPitch = pitch;
         // the sensor warms while it is powered (live view) and during long exposures
-        boolean liveView = active && chain != null && !"ovf".equals(body().viewfinder()) && !"rangefinder".equals(body().viewfinder());
+        boolean liveView = active && chain != null && !body().viewfinder().focusesWideOpen();
         SensorHeat.tick(mc.level, player.blockPosition(), liveView, PhotoCapture.capturing());
 
         // Looking through the camera only makes sense from the photographer's eye (first person),
@@ -523,9 +528,14 @@ public final class Viewfinder {
             meter(mc);
         }
         updateShadeMap(mc);
-        exposure =Exposure.solve(settings.mode(), meteredThroughFilter(), settings.evComp() / 3.0, settings.apertureIndex(),
-                Math.min(settings.shutterIndex(), ExposureScales.BULB_INDEX - 1), effectiveIsoIndex(), limits());
+        solveExposure();
         updateFocus(mc);
+        if (aebLeft > 0) {
+            focusDistance = aebFocus; // the bracket keeps the focus of its first frame
+            if (System.currentTimeMillis() >= nextAebMs && PhotoCapture.canAccept()) {
+                fireBracket(mc);
+            }
+        }
         if (focusShiftLeft > 0) {
             focusDistance = shiftDistance; // the series drives the focus, not the AF or the ring
             if (System.currentTimeMillis() >= nextShiftMs && PhotoCapture.canAccept()) {
@@ -536,7 +546,7 @@ public final class Viewfinder {
         if (manual && settings.peaking() && tick % 4 == 0) {
             updatePeaking(mc);
         }
-        if ("rangefinder".equals(body().viewfinder()) && tick % 2 == 0) {
+        if (body().viewfinder() == dev.hackdanel.realcamera.spec.Finder.RANGEFINDER && tick % 2 == 0) {
             CameraRays r = rays(mc, 256);
             Vec3 dir = r.direction(0, 0);
             double d = r.planeDistance(r.cast(dir), dir);
@@ -800,7 +810,7 @@ public final class Viewfinder {
             return;
         }
         net.minecraft.client.Camera camera = mc.gameRenderer.getMainCamera();
-        double aspect = sensor().aspect();
+        double aspect = frameAspect();
         int gw = SHADE_W, gh = Math.max(1, (int) Math.round(gw / aspect));
         if (shadePass == null || shadePass.gh != gh) {
             org.joml.Vector3f f = camera.getLookVector(), u = camera.getUpVector(), l = camera.getLeftVector();
@@ -900,7 +910,7 @@ public final class Viewfinder {
     }
 
     private static void meter(Minecraft mc) {
-        double aspect = sensor().aspect();
+        double aspect = frameAspect();
         CameraRays rays = new CameraRays(mc.level, mc.getCameraEntity(), mc.gameRenderer.getMainCamera(),
                 sensorVfov(), aspect, 128);
         double day = SceneMeter.daylightEv(mc.level, 1f);
@@ -1005,7 +1015,7 @@ public final class Viewfinder {
 
     private static CameraRays rays(Minecraft mc, double maxDist) {
         return new CameraRays(mc.level, mc.getCameraEntity(), mc.gameRenderer.getMainCamera(), sensorVfov(),
-                sensor().aspect(), maxDist).outline();
+                frameAspect(), maxDist).outline();
     }
 
     /** Distance the AF system would choose now, and the subject it locked onto (if any). */
@@ -1033,7 +1043,7 @@ public final class Viewfinder {
                 default -> 1;
             };
             SubjectDetector.Subject s = SubjectDetector.detect(mc.level, mc.getCameraEntity(), cam, sensorVfov(),
-                    sensor().aspect(), body().af().subjectDetect(), extent, cu, cv, reach);
+                    frameAspect(), body().af().subjectDetect(), extent, cu, cv, reach);
             if (s != null && (reach != null || area != CameraSettings.AF_POINT
                     || Math.hypot(s.cx() - cu, s.cy() - cv) < 0.35)) {
                 subject = s;
@@ -1108,7 +1118,7 @@ public final class Viewfinder {
     private static SubjectDetector.Subject recognise(Minecraft mc) {
         AfPoints grid = body().afPoints();
         return SubjectDetector.detect(mc.level, mc.getCameraEntity(), mc.gameRenderer.getMainCamera(),
-                sensorVfov(), sensor().aspect(), body().af().subjectDetect(), 1, 0, 0,
+                sensorVfov(), frameAspect(), body().af().subjectDetect(), 1, 0, 0,
                 grid == null ? null : grid.all());
     }
 
@@ -1220,7 +1230,7 @@ public final class Viewfinder {
             double target;
             if (subject != null && (settings.afArea() == CameraSettings.AF_TRACKING || settings.subjectDetect())) {
                 SubjectDetector.Subject s = SubjectDetector.track(mc.level, mc.getCameraEntity(),
-                        mc.gameRenderer.getMainCamera(), sensorVfov(), sensor().aspect(), subject.entity(), subject.eye());
+                        mc.gameRenderer.getMainCamera(), sensorVfov(), frameAspect(), subject.entity(), subject.eye());
                 AfPoints grid = body().afPoints();
                 if (s != null && grid != null) {
                     // the subject left the AF points: tracking is lost
@@ -1283,6 +1293,10 @@ public final class Viewfinder {
     private static void pressShutter(Minecraft mc, Player player) {
         if (focusShiftLeft > 0) {
             focusShiftLeft = 0; // a second press stops a focus shift series
+            return;
+        }
+        if (aebLeft > 0) {
+            endBracket(); // and an exposure bracket
             return;
         }
         ItemStack cam = camera();
@@ -1357,24 +1371,90 @@ public final class Viewfinder {
         focusShiftLeft--;
         double coc = Optics.FF_COC_MM / sensor().cropFactor();
         double h = Optics.hyperfocalMm(focal(), r.shot().exposure().fNumber(), coc) / 1000;
-        double inv = 1 / Math.max(0.05, shiftDistance) - settings.focusStep() * 0.2 / h;
-        if (focusShiftLeft <= 0 || inv <= 1e-3) {
+        double next = dev.hackdanel.realcamera.optics.SeriesPlan.nextFocusM(shiftDistance, settings.focusStep(), h);
+        if (focusShiftLeft <= 0 || next <= 0) {
             focusShiftLeft = 0;
             focusDistance = shiftStart;
             return;
         }
-        shiftDistance = (float) Math.min(1000, 1 / inv);
-        // as fast as continuous-high drive, or as the card takes the files once the buffer is full
-        double cap = Math.max(1, body().shutter().bufferShots());
-        double fps = Math.min(6, electronic() ? body().shutter().burstElec() : body().shutter().burstMech());
-        double waitS = Math.max(1 / Math.max(0.5, fps), bufferFill >= cap ? (bufferFill - cap + 1) / writeRate() : 0);
-        nextShiftMs = System.currentTimeMillis() + (long) (1000 * waitS);
+        shiftDistance = (float) next;
+        nextShiftMs = System.currentTimeMillis() + (long) (1000 * seriesWaitS(0));
+    }
+
+    // exposure bracketing (AEB, issue #24): the same frame at 0, -step, +step (, -2 step, +2 step)
+    private static int aebLeft, aebTotal;
+    private static double bracketEv;
+    private static float aebFocus;
+    private static long nextAebMs;
+
+    /** The exposure for the current settings, plus the offset of the bracket frame being taken. */
+    private static void solveExposure() {
+        int shutter = Math.min(settings.shutterIndex(), ExposureScales.BULB_INDEX - 1);
+        double comp = settings.evComp() / 3.0;
+        if (settings.mode() == CameraSettings.MODE_M && effectiveIsoIndex() >= 0) {
+            // manual with a set ISO: the bracket steps the shutter speed, as real cameras do (thirds of a stop)
+            shutter = Math.max(0, Math.min(ExposureScales.BULB_INDEX - 1, shutter + (int) Math.round(bracketEv * 3)));
+        } else {
+            comp += bracketEv;
+        }
+        exposure = Exposure.solve(settings.mode(), meteredThroughFilter(), comp, settings.apertureIndex(), shutter,
+                effectiveIsoIndex(), limits());
+    }
+
+    /** "AEB 2/3" while a bracket runs, "AEB 3" when one is set up, else null. */
+    @Nullable
+    public static String bracketLabel() {
+        if (aebLeft > 0) return "AEB " + (aebTotal - aebLeft + 1) + "/" + aebTotal;
+        return settings.aebShots() > 0 ? "AEB " + settings.aebShots() : null;
+    }
+
+    private static void startBracket(Minecraft mc) {
+        aebTotal = aebLeft = Math.max(2, Math.min(5, settings.aebShots()));
+        aebFocus = focusDistance;
+        nextAebMs = 0;
+        fireBracket(mc);
+    }
+
+    private static void fireBracket(Minecraft mc) {
+        int i = aebTotal - aebLeft;
+        bracketEv = Exposure.bracketOffsetEv(i, Math.max(1, Math.min(9, settings.aebStep())));
+        solveExposure();
+        focusDistance = aebFocus;
+        Release r = prepare(mc);
+        if (r == null) {
+            endBracket();
+            return;
+        }
+        dispatch(mc, r);
+        aebLeft--;
+        if (aebLeft <= 0) {
+            endBracket();
+            return;
+        }
+        nextAebMs = System.currentTimeMillis() + (long) (1000 * seriesWaitS(r.shot().exposure().seconds()));
+    }
+
+    /** Pause before the next frame of a series (focus shift or bracket), see {@link dev.hackdanel.realcamera.optics.SeriesPlan#waitS}. */
+    private static double seriesWaitS(double exposureS) {
+        double fps = electronic() ? body().shutter().burstElec() : body().shutter().burstMech();
+        return dev.hackdanel.realcamera.optics.SeriesPlan.waitS(fps, exposureS, bufferFill, body().shutter().bufferShots(),
+                writeRate());
+    }
+
+    private static void endBracket() {
+        aebLeft = 0;
+        bracketEv = 0;
+        solveExposure();
     }
 
     /** Focus is done: start the timer (with the shot already composed) or fire now. */
     private static void release(Minecraft mc) {
         if (settings.focusShots() > 0 && !body().isFilm()) {
             startFocusShift(mc);
+            return;
+        }
+        if (settings.aebShots() > 0) {
+            startBracket(mc);
             return;
         }
         int drive = settings.drive();
@@ -1436,7 +1516,7 @@ public final class Viewfinder {
         PhotoCapture.Shot shot = new PhotoCapture.Shot(ref, chain, settings, exposure, focal(), focusDistance, developEv,
                 blockLit, CameraHelper.shutterCount(camera()) + 1, camera().getHoverName().getString(),
                 CameraHelper.parts(camera()).lens().getHoverName().getString(), seconds, motion(seconds),
-                SunTracker.sun(mc.level, mc.getCameraEntity(), cam, sensorVfov(), sensor().aspect()), extras,
+                SunTracker.sun(mc.level, mc.getCameraEntity(), cam, sensorVfov(), frameAspect()), extras,
                 SHAKE.nextInt(), developGameLight, meteredK, SensorHeat.sensorC(),
                 new PhotoCapture.Metering(developSurface.clone(), developAlbedo, lightLossEv()));
         return new Release(shot, type, extras.flashAt1m() > 0 ? emittedGn : 0, bulb, body().shutter().sound());
@@ -1490,9 +1570,9 @@ public final class Viewfinder {
         // filter
         var filter = dev.hackdanel.realcamera.camera.Specs.filter(regs, parts.filter()).orElse(null);
         boolean cracked = parts.filter().getOrDefault(dev.hackdanel.realcamera.registry.RCComponents.DAMAGE.get(), 0f) > 0;
-        boolean cpl = filter != null && "cpl".equals(filter.kind());
+        boolean cpl = filter != null && filter.kind() == dev.hackdanel.realcamera.spec.FilterKind.CPL;
         double fr = 1, fg = 1, fb = 1;
-        if (filter != null && "color".equals(filter.kind())) {
+        if (filter != null && filter.kind() == dev.hackdanel.realcamera.spec.FilterKind.COLOR) {
             fr = filter.r();
             fg = filter.g();
             fb = filter.b();
@@ -1527,8 +1607,8 @@ public final class Viewfinder {
                 .withWear(Math.min(1, fog), decenter, dust)
                 .withRearCurtain(settings.flashMode() == CameraSettings.FLASH_REAR);
         if (filter != null) {
-            extras = extras.withFilterEffects("mist".equals(filter.kind()) ? filter.mist() : 0,
-                    "gnd".equals(filter.kind()) ? filter.gndStops() : 0, "star".equals(filter.kind()) ? filter.starPoints() : 0);
+            extras = extras.withFilterEffects(filter.kind() == dev.hackdanel.realcamera.spec.FilterKind.MIST ? filter.mist() : 0,
+                    filter.kind() == dev.hackdanel.realcamera.spec.FilterKind.GND ? filter.gndStops() : 0, filter.kind() == dev.hackdanel.realcamera.spec.FilterKind.STAR ? filter.starPoints() : 0);
         }
         return extras;
     }
@@ -1542,7 +1622,7 @@ public final class Viewfinder {
     private static ImageParams.Motion motion(double seconds) {
         Minecraft mc = Minecraft.getInstance();
         double t = seconds < 0 ? 1 : seconds;
-        double hfov = Math.toDegrees(2 * Math.atan(Math.tan(Math.toRadians(sensorVfov()) / 2) * sensor().aspect()));
+        double hfov = Math.toDegrees(2 * Math.atan(Math.tan(Math.toRadians(sensorVfov()) / 2) * frameAspect()));
         double focal35 = Optics.focal35(focal(), sensor().cropFactor());
         double stab = settings.stabilization() ? chain.stabilizationStops() : 0;
         double limit = Optics.handheldLimit(focal35, stab);

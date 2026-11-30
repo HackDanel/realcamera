@@ -50,7 +50,7 @@ public record LensSpec(
     public record Optics(int blades, boolean rounded, float vignettingEv, float sharpness, float distortionWide,
                          float distortionTele, float caPx, float flare, String bokeh, String projection,
                          java.util.Optional<TiltShift> tiltShift, float maxMagnification, float loca,
-                         float transmissionLossEv, Character character) {
+                         float transmissionLossEv, Character character, float anamorphic) {
         public static final Codec<Optics> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.INT.optionalFieldOf("blades", 7).forGetter(Optics::blades),
                 Codec.BOOL.optionalFieldOf("rounded", true).forGetter(Optics::rounded),
@@ -66,10 +66,17 @@ public record LensSpec(
                 Codec.FLOAT.optionalFieldOf("max_magnification", 0f).forGetter(Optics::maxMagnification),
                 Codec.FLOAT.optionalFieldOf("loca", -1f).forGetter(Optics::loca),
                 Codec.FLOAT.optionalFieldOf("transmission_loss_ev", -1f).forGetter(Optics::transmissionLossEv),
-                Character.CODEC.optionalFieldOf("character", Character.NONE).forGetter(Optics::character)
+                Character.CODEC.optionalFieldOf("character", Character.NONE).forGetter(Optics::character),
+                // issue #22: horizontal squeeze of an anamorphic lens (1 = spherical)
+                Codec.FLOAT.optionalFieldOf("anamorphic", 1f).forGetter(Optics::anamorphic)
         ).apply(i, Optics::new));
         public static final Optics DEFAULT = new Optics(7, true, 1f, 1f, 0f, 0f, 1f, 0.5f, "smooth", "rectilinear",
-                java.util.Optional.empty(), 0f, -1f, -1f, Character.NONE);
+                java.util.Optional.empty(), 0f, -1f, -1f, Character.NONE, 1f);
+
+        /** Horizontal squeeze factor, at least 1. */
+        public float squeeze() {
+            return Math.max(1, anamorphic);
+        }
 
         public boolean fisheye() {
             return !"rectilinear".equals(projection);

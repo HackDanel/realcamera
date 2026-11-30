@@ -19,9 +19,15 @@ final class BokehKernel {
      * @param obstruction 0..0.6: dark centre of a mirror lens's discs, fraction of the radius
      * @param dust       0..1 lens wear: dark specks inside the discs, stronger onion rings ({@link #dust})
      * @param dustSeed   where the specks lie
+     * @param squeeze    anamorphic squeeze (1 = spherical): the discs are this much narrower than tall (issue #22)
      */
     record Shape(int blades, boolean round, int style, double stopsDown, double spherical, double apodization,
-                 double obstruction, double dust, int dustSeed) {
+                 double obstruction, double dust, int dustSeed, double squeeze) {
+        Shape(int blades, boolean round, int style, double stopsDown, double spherical, double apodization,
+              double obstruction, double dust, int dustSeed) {
+            this(blades, round, style, stopsDown, spherical, apodization, obstruction, dust, dustSeed, 1);
+        }
+
         Shape(int blades, boolean round, int style, double stopsDown) {
             this(blades, round, style, stopsDown, 0, 0, 0);
         }
@@ -39,7 +45,7 @@ final class BokehKernel {
             ImageParams.Character c = l.character();
             return new Shape(Math.max(5, l.blades()), l.rounded() || down < 0.17, l.bokeh(), down,
                     c.spherical() * Math.max(0, 1 - down / 2), c.apodization() * Math.max(0.4, 1 - down / 3),
-                    c.obstruction(), c.dust(), c.dustSeed());
+                    c.obstruction(), c.dust(), c.dustSeed(), Math.max(1, c.squeeze()));
         }
     }
 
@@ -142,8 +148,9 @@ final class BokehKernel {
         double sum = 0;
         for (int y = -reach; y <= reach; y++) {
             for (int x = -reach; x <= reach; x++) {
-                // scatter offset o = (x, y); a near point's disc is rotated by 180°
-                double ox = near ? -x : x, oy = near ? -y : y;
+                // scatter offset o = (x, y); a near point's disc is rotated by 180°; an anamorphic disc is an upright
+                // oval, as narrow as the squeeze
+                double ox = (near ? -x : x) * s.squeeze(), oy = near ? -y : y;
                 double rr = Math.hypot(ox, oy);
                 double edge = edge(s, Math.atan2(oy, ox), r);
                 if (squeeze < 1) {

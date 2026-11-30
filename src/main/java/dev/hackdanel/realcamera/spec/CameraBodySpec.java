@@ -15,7 +15,7 @@ public record CameraBodySpec(
         Info info,
         ResourceKey<MountSpec> mount,
         SensorSpec sensor,
-        String viewfinder,
+        Finder viewfinder,
         Shutter shutter,
         Af af,
         float ibisStops,
@@ -194,14 +194,14 @@ public record CameraBodySpec(
     /** The AF points of an optical-finder body that has AF; null when the camera focuses on the sensor. */
     @Nullable
     public AfPoints afPoints() {
-        return "ovf".equals(viewfinder) && af.speed() > 0 ? af.points().orElse(AfPoints.DEFAULT) : null;
+        return viewfinder == Finder.OVF && af.speed() > 0 ? af.points().orElse(AfPoints.DEFAULT) : null;
     }
 
     public static final Codec<CameraBodySpec> CODEC = RecordCodecBuilder.create(i -> i.group(
             Info.CODEC.fieldOf("info").forGetter(CameraBodySpec::info),
             ResourceKey.codec(RCRegistries.MOUNT).fieldOf("mount").forGetter(CameraBodySpec::mount),
             SensorSpec.CODEC.fieldOf("sensor").forGetter(CameraBodySpec::sensor),
-            Codec.STRING.fieldOf("viewfinder").forGetter(CameraBodySpec::viewfinder),
+            Finder.CODEC.fieldOf("viewfinder").forGetter(CameraBodySpec::viewfinder),
             Shutter.CODEC.fieldOf("shutter").forGetter(CameraBodySpec::shutter),
             Af.CODEC.fieldOf("af").forGetter(CameraBodySpec::af),
             Codec.FLOAT.optionalFieldOf("ibis_stops", 0f).forGetter(CameraBodySpec::ibisStops),

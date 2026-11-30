@@ -45,11 +45,11 @@ void main() {
         }
         // this pixel seen from the sample lies opposite; a disc in front of the focus plane is inverted
         float edge = sSize * rcEdgeFactor(sSigned < 0.0 ? angle : angle + 3.14159265);
-        float rr = radius;
+        float rr = Dust.z > 1.01 ? length(vec2(dir.x * Dust.z, dir.y)) * radius : radius; // anamorphic: upright ovals
         float cat = rcVignetteShape(tc * OutSize, OutSize, -dir * radius, sSize, rr, edge);
         float m = smoothstep(rr - 0.5, rr + 0.5, edge) * cat;
         float wt = m * rcProfile(clamp(rr / max(edge, 0.5), 0.0, 1.0), sSigned < 0.0)
-                * rcDust(vec2(-dir.x, dir.y) * radius * (sSigned < 0.0 ? -1.0 : 1.0) / max(sSize, 0.5)); // y down, as the photo
+                * rcDust(vec2(-dir.x * max(Dust.z, 1.0), dir.y) * radius * (sSigned < 0.0 ? -1.0 : 1.0) / max(sSize, 0.5)); // y down, as the photo
         colour += s.rgb * wt + (colour / total) * (1.0 - m);
         total += wt + (1.0 - m);
         if (sSigned < centreSigned && m > 0.5) {

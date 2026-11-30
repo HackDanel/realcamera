@@ -246,7 +246,7 @@ public final class PhotoCapture {
         // weaker machines render at a share of the sensor's resolution (client config)
         int longSide = Math.max(640, (int) Math.round(shot.chain().sensor().outputLongSide()
                 * dev.hackdanel.realcamera.config.ClientConfig.CAPTURE_SCALE.get()));
-        float aspect = shot.chain().sensor().aspect();
+        float aspect = shot.chain().frameAspect();
         int w = aspect >= 1 ? longSide : Math.round(longSide * aspect);
         int h = aspect >= 1 ? Math.round(longSide / aspect) : longSide;
         boolean pack = ShaderCompat.packInUse();
@@ -322,7 +322,7 @@ public final class PhotoCapture {
                 finish(mc, a);
                 return;
             }
-            int gw = rayGrid(), gh = Math.max(1, Math.round(gw / a.shot.chain().sensor().aspect()));
+            int gw = rayGrid(), gh = Math.max(1, Math.round(gw / a.shot.chain().frameAspect()));
             CameraRays rays = rays(mc, a.shot);
             float[][] grids = rays.grids(gw, gh, true);
             VoxelLight voxels = voxels(mc, rays, a.pack);
@@ -456,7 +456,7 @@ public final class PhotoCapture {
             a.startNanos = System.nanoTime();
             a.sum = new float[a.w * a.h * 3];
             a.gw = rayGrid();
-            a.gh = Math.max(1, Math.round(a.gw / a.shot.chain().sensor().aspect()));
+            a.gh = Math.max(1, Math.round(a.gw / a.shot.chain().frameAspect()));
             a.rays = rays(mc, a.shot);
             float[][] grids = a.rays.grids(a.gw, a.gh, true);
             a.depthGrid = grids[0];
@@ -587,8 +587,9 @@ public final class PhotoCapture {
         // what the photographer's own flash would give with this guide number, at 1 m, through this lens and ISO
         double at1m = Math.pow(f.gn() * Math.sqrt(s.exposure().iso() / 100) / s.exposure().fNumber(), 2);
         float[] out = new float[gw * gh];
-        boolean any = false;
-        for (int y = 0; y < gh; y++) {
+        var level = mc.level;
+        // shadow rays on all cores while the render thread waits (block states only, see CameraRays.grids)
+        java.util.stream.IntStream.range(0, gh).parallel().forEach(y -> {
             double v = 1 - (y + 0.5) * 2 / gh;
             for (int x = 0; x < gw; x++) {
                 int c = y * gw + x;
@@ -601,15 +602,15 @@ public final class PhotoCapture {
                 if (e < 0.004) continue;
                 // in the shadow of something between the flash and the surface
                 Vec3 end = p.subtract(to.scale(0.3 / d));
-                if (d > 0.4 && mc.level.clip(new net.minecraft.world.level.ClipContext(f.pos(), end,
+                if (d > 0.4 && level.clip(new net.minecraft.world.level.ClipContext(f.pos(), end,
                         net.minecraft.world.level.ClipContext.Block.VISUAL, net.minecraft.world.level.ClipContext.Fluid.NONE,
                         net.minecraft.world.phys.shapes.CollisionContext.empty())).getType()
                         != net.minecraft.world.phys.HitResult.Type.MISS) continue;
                 out[c] = (float) e;
-                any = true;
             }
-        }
-        return any ? out : null;
+        });
+        for (float o : out) if (o > 0) return out;
+        return null;
     }
 
     /** How far above the lens axis the own flash fires from (the server's flash pop uses the same 10 cm). */
@@ -630,7 +631,8 @@ public final class PhotoCapture {
         Vec3 axis = new Vec3(view.fx(), view.fy(), view.fz()).normalize();
         float[] out = new float[gw * gh];
         java.util.Arrays.fill(out, 1);
-        for (int y = 0; y < gh; y++) {
+        var level = mc.level;
+        java.util.stream.IntStream.range(0, gh).parallel().forEach(y -> {
             double v = 1 - (y + 0.5) * 2 / gh;
             for (int x = 0; x < gw; x++) {
                 int c = y * gw + x;
@@ -640,12 +642,12 @@ public final class PhotoCapture {
                 double d = Math.max(0.3, to.length());
                 if (d <= 0.4 || at1m * FlashExposure.cone(to.dot(axis) / d) / (d * d) < ImagePipeline.FLASH_FLOOR) continue;
                 Vec3 end = p.subtract(to.scale(0.3 / d));
-                if (mc.level.clip(new net.minecraft.world.level.ClipContext(pos, end,
+                if (level.clip(new net.minecraft.world.level.ClipContext(pos, end,
                         net.minecraft.world.level.ClipContext.Block.VISUAL, net.minecraft.world.level.ClipContext.Fluid.NONE,
                         net.minecraft.world.phys.shapes.CollisionContext.empty())).getType()
                         != net.minecraft.world.phys.HitResult.Type.MISS) out[c] = 0;
             }
-        }
+        });
         return out;
     }
 
@@ -664,7 +666,7 @@ public final class PhotoCapture {
 
     private static CameraRays rays(Minecraft mc, Shot s) {
         return new CameraRays(mc.level, mc.getCameraEntity(), mc.gameRenderer.getMainCamera(),
-                s.chain().renderVfovDeg(s.focal(), s.settings(), s.focusDistance()), s.chain().sensor().aspect(), 512)
+                s.chain().renderVfovDeg(s.focal(), s.settings(), s.focusDistance()), s.chain().frameAspect(), 512)
                 .withLevelAxis(s.chain().shiftPitchDeg(s.focal(), s.settings()));
     }
 
@@ -1068,8 +1070,7 @@ public final class PhotoCapture {
      * rangefinder) sees the best focus of a lens with spherical aberration move back on stopping down (issue #21).
      */
     static float focusedAt(OpticalChain chain, float focal, float focusDistance, double fNumber) {
-        String finder = chain.body().viewfinder();
-        if (!"ovf".equals(finder) && !"rangefinder".equals(finder)) return focusDistance;
+        if (!chain.body().viewfinder().focusesWideOpen()) return focusDistance;
         double shift = Optics.stopDownFocusShiftMm(chain.lens().optics().character().spherical(), focal,
                 chain.maxApertureAt(focal), fNumber);
         return shift == 0 ? focusDistance : (float) Optics.curvedFocusM(focal, focusDistance, shift);
@@ -1104,7 +1105,7 @@ public final class PhotoCapture {
         var ch = optics.character();
         lens = lens.withBokeh(ImageParams.bokeh(optics.bokeh())).withLoca(chain.locaMm(focal))
                 .withCharacter(new ImageParams.Character(ch.spherical(), ch.apodization(), ch.obstruction(), ch.soft(),
-                        extras.decenter(), lensDustSeed(chain, extras.decenter())));
+                        extras.decenter(), lensDustSeed(chain, extras.decenter()), optics.squeeze()));
         int projection = chain.projection();
         if (projection != Optics.PROJ_RECTILINEAR) {
             double halfDiag = Math.hypot(sensor.widthMm(), sensor.heightMm()) / 2;
@@ -1117,8 +1118,9 @@ public final class PhotoCapture {
         return new ImageParams(
                 new ImageParams.Sensor(exposureEv, isoGain, sensor.noiseLuma(), sensor.noiseChroma(),
                         (double) w * h / (sensor.megapixels() * 1e6), sensor.dynamicRangeEv(), areaFactor, belowBase),
+                // an anamorphic picture is wider than the sensor: blur radii follow its height (issue #22)
                 new ImageParams.Focus(focal, exposure.fNumber(), focusedAt(chain, focal, focusDistance, exposure.fNumber()),
-                        sensor.widthMm(), chain.tiltDeg(settings), ch.fieldCurvature() * q * q), // a smaller sensor sees less of the curve
+                        sensor.widthMm() * optics.squeeze(), chain.tiltDeg(settings), ch.fieldCurvature() * q * q), // a smaller sensor sees less of the curve
                 lens, ImageParams.STILL, ImageParams.NO_SUN,
                 new ImageParams.Colour(wb[0], wb[1], wb[2],
                         profile == null ? 1 : profile.contrast(), profile == null ? 1 : profile.saturation(),

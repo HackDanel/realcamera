@@ -45,6 +45,9 @@ FIELDS = [
     # focus shift shooting (focus bracketing): shots per press (0 = off) and step width (1..10, in half depths of field)
     ("focusShots", "int", "focus_shots", "0"),
     ("focusStep", "int", "focus_step", "3"),
+    # exposure bracketing (AEB, issue #24): frames per press (0 = off, 3 or 5) and step in thirds of a stop (1..9)
+    ("aebShots", "int", "aeb_shots", "0"),
+    ("aebStep", "int", "aeb_step", "3"),
 ]
 
 CONSTANTS = """    public static final int MODE_AUTO = 0, MODE_P = 1, MODE_A = 2, MODE_S = 3, MODE_M = 4, MODE_COUNT = 5;

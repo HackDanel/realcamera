@@ -165,11 +165,20 @@ public record ImageParams(Sensor sensor, Focus focus, Lens lens, Motion motion, 
      * #20); dustSeed: where they lie (the same for every disc of the lens).
      */
     public record Character(double spherical, double apodization, double obstruction, double soft, double dust,
-                            int dustSeed) {
+                            int dustSeed, double squeeze) {
         public static final Character NONE = new Character(0, 0, 0, 0);
 
         public Character(double spherical, double apodization, double obstruction, double soft) {
-            this(spherical, apodization, obstruction, soft, 0, 0);
+            this(spherical, apodization, obstruction, soft, 0, 0, 1);
+        }
+
+        public Character(double spherical, double apodization, double obstruction, double soft, double dust, int dustSeed) {
+            this(spherical, apodization, obstruction, soft, dust, dustSeed, 1);
+        }
+
+        /** squeeze: an anamorphic lens's horizontal squeeze (1 = spherical): oval discs, streak flares (issue #22). */
+        public Character withSqueeze(double s) {
+            return new Character(spherical, apodization, obstruction, soft, dust, dustSeed, s);
         }
 
         public Character(double spherical, double apodization, double obstruction) {

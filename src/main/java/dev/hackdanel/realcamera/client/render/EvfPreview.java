@@ -84,8 +84,7 @@ public final class EvfPreview {
 
     /** The camera shows its picture on a screen: an electronic viewfinder, a hybrid one, or only a rear screen. */
     public static boolean electronicFinder() {
-        String type = Viewfinder.body().viewfinder();
-        return "evf".equals(type) || "none".equals(type) || "hybrid".equals(type);
+        return Viewfinder.body().viewfinder().electronic();
     }
 
     private static boolean enabled() {
@@ -100,7 +99,7 @@ public final class EvfPreview {
         }
         Minecraft mc = Minecraft.getInstance();
         int w = main.width, h = main.height;
-        double aspect = Viewfinder.sensor().aspect();
+        double aspect = Viewfinder.frameAspect();
         double fw = w, fh = h;
         if ((double) w / h >= aspect) fw = h * aspect;
         else fh = w / aspect;
@@ -266,13 +265,13 @@ public final class EvfPreview {
         var parts = CameraHelper.parts(Viewfinder.camera());
         var filter = Specs.filter(regs, parts.filter()).orElse(null);
         double fr = 1, fg = 1, fb = 1;
-        if (filter != null && "color".equals(filter.kind())) {
+        if (filter != null && filter.kind() == dev.hackdanel.realcamera.spec.FilterKind.COLOR) {
             fr = filter.r();
             fg = filter.g();
             fb = filter.b();
         }
         var extras = ImageParams.NO_EXTRAS.withColourFilter(fr, fg, fb)
-                .withFilterEffects(0, filter != null && "gnd".equals(filter.kind()) ? filter.gndStops() : 0, 0);
+                .withFilterEffects(0, filter != null && filter.kind() == dev.hackdanel.realcamera.spec.FilterKind.GND ? filter.gndStops() : 0, 0);
         var profile = Specs.profile(regs, Viewfinder.body(), settings.profile()).orElse(null);
         ImageParams p = PhotoCapture.digitalParams(Viewfinder.chain(), settings, exp, Viewfinder.focal(),
                 Viewfinder.liveFocusDistance(), ViewfinderHud.previewEv(exp, settings), Viewfinder.meteredK(), extras,

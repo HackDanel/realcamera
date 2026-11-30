@@ -71,7 +71,7 @@ public final class FrameAnalyzer {
     private static Frame frame(Entity viewer, OpticalChain chain, CameraSettings settings, Payloads.ShotInfo info) {
         float focal = info.focal() > 0 ? info.focal() : chain.focal(settings.focal());
         double vfov = chain.renderVfovDeg(focal, settings, Math.max(0.05, info.focusM()));
-        double aspect = chain.sensor().aspect();
+        double aspect = chain.frameAspect();
         double tanV = Math.tan(Math.toRadians(vfov) / 2), tanH = tanV * aspect;
         float pitch = viewer.getXRot() - (float) chain.shiftPitchDeg(focal, settings);
         Vec3 fw = Vec3.directionFromRotation(pitch, viewer.getYRot());

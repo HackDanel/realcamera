@@ -81,7 +81,7 @@ public class AccessoryItem extends Item {
                     String.format(Locale.ROOT, "%.0f", f.gn()), String.format(Locale.ROOT, "%.1f", f.recycleS()))
                     .withStyle(ChatFormatting.GRAY)));
             case "filter_type" -> Specs.filter(r, stack).ifPresent(f -> {
-                lines.add(Component.translatable("tooltip.realcamera.filter." + f.kind(),
+                lines.add(Component.translatable("tooltip.realcamera.filter." + f.kind().getSerializedName(),
                         String.format(Locale.ROOT, f.lightLossEv() % 1 == 0 ? "%.0f" : "%.1f", f.lightLossEv()), f.diameterMm())
                         .withStyle(ChatFormatting.GRAY));
                 Specs.stepUpRing(r, stack).ifPresentOrElse(g -> {

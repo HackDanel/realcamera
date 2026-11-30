@@ -255,6 +255,8 @@
   "gui.realcamera.setting.long_exposure_nr": "Long exposure NR",
   "gui.realcamera.setting.focus_shots": "Focus shift: shots",
   "gui.realcamera.setting.focus_step": "Focus shift: step",
+  "gui.realcamera.setting.aeb_shots": "Exposure bracket: shots",
+  "gui.realcamera.setting.aeb_step": "Exposure bracket: step",
   "gui.realcamera.shutter_type.0": "Mechanical",
   "gui.realcamera.shutter_type.1": "Electronic front curtain",
   "gui.realcamera.shutter_type.2": "Electronic (silent)",
@@ -359,6 +361,9 @@
   "gui.realcamera.computer.stacked": "Focus stack saved to the card",
   "gui.realcamera.computer.stack_failed": "Focus stacking failed: a frame could not be opened",
   "gui.realcamera.computer.stack_size": "Focus stacking: the frames have different shapes",
+  "gui.realcamera.computer.hdr": "HDR (%s)",
+  "gui.realcamera.computer.hdr_merging": "Merging the exposure bracket…",
+  "gui.realcamera.computer.hdr_merged": "HDR picture saved to the card",
   "gui.realcamera.computer.copy": "Copy →",
   "gui.realcamera.computer.move": "Move →",
   "gui.realcamera.computer.delete": "Delete",
@@ -857,5 +862,8 @@
   "advancements.realcamera.through_water.title": "Through the Looking Glass",
   "advancements.realcamera.through_water.description": "Photograph through the water's surface from above",
   "advancements.realcamera.focus_stack.title": "Stacked",
-  "advancements.realcamera.focus_stack.description": "Fuse a focus stack on the computer"
+  "advancements.realcamera.focus_stack.description": "Fuse a focus stack on the computer",
+  "realcamera.lens.realcamera.sirui_50_f18_anamorphic_x": "SIRUI 50mm F1.8 1.33x Anamorphic (Fujifilm X)",
+  "realcamera.lens.realcamera.sirui_50_f18_anamorphic_e": "SIRUI 50mm F1.8 1.33x Anamorphic (Sony E)",
+  "realcamera.lens.realcamera.sirui_50_f18_anamorphic_z": "SIRUI 50mm F1.8 1.33x Anamorphic (Nikon Z)"
 }

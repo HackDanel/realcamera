@@ -83,4 +83,12 @@ class ExposureTest {
         assertEquals(ExposureScales.nearestAperture(1.8), r.apertureIdx());
         assertTrue(r.delta() < -5);
     }
+
+    @Test
+    void bracketOrderZeroMinusPlus() {
+        // issue #24: 5 frames at 1 stop (3 thirds): 0, -1, +1, -2, +2
+        double[] want = {0, -1, 1, -2, 2};
+        for (int i = 0; i < 5; i++) org.junit.jupiter.api.Assertions.assertEquals(want[i], Exposure.bracketOffsetEv(i, 3), 1e-9);
+        org.junit.jupiter.api.Assertions.assertEquals(-2.0 / 3, Exposure.bracketOffsetEv(1, 2), 1e-9);
+    }
 }

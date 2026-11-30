@@ -5,6 +5,7 @@ import dev.hackdanel.realcamera.client.photo.LocalOriginals;
 import dev.hackdanel.realcamera.client.photo.PhotoUploader;
 import dev.hackdanel.realcamera.config.ServerConfig;
 import dev.hackdanel.realcamera.photo.PhotoMeta;
+import dev.hackdanel.realcamera.processing.ExposureFusion;
 import dev.hackdanel.realcamera.processing.FocusStack;
 import dev.hackdanel.realcamera.processing.ImagePipeline;
 import dev.hackdanel.realcamera.processing.JpegCodec;
@@ -30,15 +31,23 @@ public final class StackJob {
 
     /** status receives translation keys (stacking, saved, failed). */
     public static void start(List<PhotoMeta> frames, BlockPos computer, int slot, Consumer<String> status) {
+        start(frames, computer, slot, false, status);
+    }
+
+    /**
+     * {@code hdr}: the frames are an exposure bracket, merged by exposure fusion ({@link ExposureFusion}, issue #24)
+     * instead of by sharpness.
+     */
+    public static void start(List<PhotoMeta> frames, BlockPos computer, int slot, boolean hdr, Consumer<String> status) {
         List<PhotoMeta> list = frames.size() > MAX_FRAMES ? frames.subList(0, MAX_FRAMES) : List.copyOf(frames);
-        status.accept("gui.realcamera.computer.stacking");
-        Thread t = new Thread(() -> run(list, computer, slot, status), "RealCamera focus stack");
+        status.accept(hdr ? "gui.realcamera.computer.hdr_merging" : "gui.realcamera.computer.stacking");
+        Thread t = new Thread(() -> run(list, computer, slot, hdr, status), hdr ? "RealCamera HDR" : "RealCamera focus stack");
         t.setDaemon(true);
         t.setPriority(Thread.NORM_PRIORITY - 1);
         t.start();
     }
 
-    private static void run(List<PhotoMeta> frames, BlockPos computer, int slot, Consumer<String> status) {
+    private static void run(List<PhotoMeta> frames, BlockPos computer, int slot, boolean hdr, Consumer<String> status) {
         try {
             // open every frame; the sessions load in the background
             List<EditSession> sessions = new ArrayList<>();
@@ -65,7 +74,9 @@ public final class StackJob {
             }
             // a mix of full-size originals and in-game copies: bring all to the smallest
             int w = dims[0], h = dims[1];
-            FocusStack.Fuser fuser = new FocusStack.Fuser(w, h);
+            FocusStack.Fuser fuser = hdr ? null : new FocusStack.Fuser(w, h);
+            ExposureFusion fusion = hdr ? new ExposureFusion(w, h) : null;
+            double refMean = 0;
             float[] refLum = null;
             for (int i = 0; i < rgbs.size(); i++) {
                 int[] d = sizes.get(i);
@@ -81,22 +92,33 @@ public final class StackJob {
                 }
                 float[] lin = ImagePipeline.toLinear(rgb);
                 float[] lum = FocusStack.luminance(lin, w, h);
+                if (hdr) {
+                    // frames of a bracket differ in brightness: align them on equal mean brightness
+                    double mean = 0;
+                    for (float v : lum) mean += v;
+                    mean = Math.max(1e-6, mean / lum.length);
+                    if (refLum == null) refMean = mean;
+                    float k = (float) (refMean / mean);
+                    for (int j = 0; j < lum.length; j++) lum[j] *= k;
+                }
+                float[] frame = lin;
                 if (refLum == null) {
                     refLum = lum;
-                    fuser.add(lin);
                 } else {
                     FocusStack.Alignment al = FocusStack.align(refLum, lum, w, h);
-                    RealCamera.LOGGER.debug("Focus stack frame {}: {}", i, al);
-                    fuser.add(FocusStack.warp(lin, w, h, al));
+                    RealCamera.LOGGER.debug("Stack frame {}: {}", i, al);
+                    frame = FocusStack.warp(lin, w, h, al);
                 }
+                if (hdr) fusion.add(frame);
+                else fuser.add(frame);
             }
-            int[] result = ImagePipeline.toSrgb(fuser.result());
+            int[] result = ImagePipeline.toSrgb(hdr ? fusion.result() : fuser.result());
             byte[] fullJpeg = JpegCodec.encode(result, w, h, 0.93f);
             int[] size = new int[2];
             int[] small = ImagePipeline.downscale(result, w, h, ServerConfig.MAX_UPLOAD_RESOLUTION.get(), size);
             byte[] upload = JpegCodec.encode(small, size[0], size[1], 0.85f);
             Minecraft.getInstance().execute(() -> PhotoUploader.uploadEdit(computer, frames.get(0).id(), slot, upload,
-                    frames.stream().map(PhotoMeta::id).toList(), id -> {
+                    hdr ? List.of() : frames.stream().map(PhotoMeta::id).toList(), id -> {
                 Path dir = Minecraft.getInstance().gameDirectory.toPath().resolve("realcamera_cache").resolve("edits");
                 try {
                     Files.createDirectories(dir);
@@ -106,7 +128,7 @@ public final class StackJob {
                 } catch (java.io.IOException e) {
                     RealCamera.LOGGER.warn("Could not keep the stacked original", e);
                 }
-                status.accept("gui.realcamera.computer.stacked");
+                status.accept(hdr ? "gui.realcamera.computer.hdr_merged" : "gui.realcamera.computer.stacked");
             }, status));
         } catch (Exception e) {
             RealCamera.LOGGER.error("Focus stacking failed", e);

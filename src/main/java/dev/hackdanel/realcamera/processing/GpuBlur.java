@@ -24,12 +24,12 @@ public final class GpuBlur {
      */
     public record Job(float[] img, float[] signed, int w, int h, int levels, boolean[] farUsed, boolean[] nearUsed,
                       int blades, boolean round, int style, double stopsDown, double spherical, double apodization,
-                      double obstruction, double dust, int dustSeed) {
+                      double obstruction, double dust, int dustSeed, double squeeze) {
         public Job(float[] img, float[] signed, int w, int h, int levels, boolean[] farUsed, boolean[] nearUsed,
                    int blades, boolean round, int style, double stopsDown, double spherical, double apodization,
                    double obstruction) {
             this(img, signed, w, h, levels, farUsed, nearUsed, blades, round, style, stopsDown, spherical, apodization,
-                    obstruction, 0, 0);
+                    obstruction, 0, 0, 1);
         }
     }
 
@@ -51,7 +51,7 @@ public final class GpuBlur {
     /** The kernels of layer {@code k} of a job ({@code near}: in front of the focus plane). */
     public static LayerKernels kernels(Job job, int k, boolean near) {
         BokehKernel.Shape shape = new BokehKernel.Shape(job.blades(), job.round(), job.style(), job.stopsDown(),
-                job.spherical(), job.apodization(), job.obstruction(), job.dust(), job.dustSeed());
+                job.spherical(), job.apodization(), job.obstruction(), job.dust(), job.dustSeed(), job.squeeze());
         int w = job.w(), h = job.h();
         double r = LensBlur.layerRadius(k);
         int scale = Math.max(1, (int) Math.ceil(r / LensBlur.MAX_TAP_RADIUS));

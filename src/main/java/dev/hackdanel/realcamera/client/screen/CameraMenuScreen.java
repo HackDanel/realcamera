@@ -82,6 +82,11 @@ public class CameraMenuScreen extends Screen {
                 s -> s.withFocusShots(nextFocusShots(s.focusShots()))));
         rows.add(new Row("focus_step", s -> Component.literal(String.valueOf(s.focusStep())),
                 s -> s.withFocusStep(s.focusStep() >= 10 ? 1 : s.focusStep() + 1)));
+        rows.add(new Row("aeb_shots", s -> s.aebShots() == 0 ? onOff(false) : Component.literal(String.valueOf(s.aebShots())),
+                s -> s.withAebShots(s.aebShots() == 0 ? 3 : s.aebShots() == 3 ? 5 : 0)));
+        rows.add(new Row("aeb_step", s -> Component.literal("±" + dev.hackdanel.realcamera.optics.ExposureScales.evCompLabel(s.aebStep())
+                        .replace("+", "")),
+                s -> s.withAebStep(s.aebStep() >= 9 ? 1 : s.aebStep() + 1)));
 
         boolean film = body != null && body.isFilm();
         if (film) {

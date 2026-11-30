@@ -92,7 +92,7 @@ public final class ViewfinderHud {
             return;
         }
         int sw = g.guiWidth(), sh = g.guiHeight();
-        double sensorAspect = Viewfinder.sensor().aspect();
+        double sensorAspect = Viewfinder.frameAspect();
         int fw, fh;
         if ((double) sw / sh >= sensorAspect) {
             fh = sh;
@@ -102,9 +102,9 @@ public final class ViewfinderHud {
             fh = (int) Math.round(sw / sensorAspect);
         }
         Frame outer = new Frame((sw - fw) / 2, (sh - fh) / 2, fw, fh);
-        String type = Viewfinder.body().viewfinder();
-        boolean evf = "evf".equals(type) || "none".equals(type) || "hybrid".equals(type);
-        boolean rangefinder = "rangefinder".equals(type);
+        dev.hackdanel.realcamera.spec.Finder type = Viewfinder.body().viewfinder();
+        boolean evf = type.electronic();
+        boolean rangefinder = type == dev.hackdanel.realcamera.spec.Finder.RANGEFINDER;
         // the photo's frame: equal to the visible area, or smaller inside a rangefinder's wider view
         double scale = rangefinder ? 1 / Viewfinder.viewfinderOverscan() : 1;
         if (Viewfinder.magnified()) scale = 1;
@@ -264,7 +264,7 @@ public final class ViewfinderHud {
     private static void afOverlay(GuiGraphics g, Frame f, CameraSettings s) {
         boolean mf = s.focusMode() == CameraSettings.FOCUS_MF || !Viewfinder.afAvailable();
         int color = mf ? 0x90FFFFFF : afColor();
-        if ("ovf".equals(Viewfinder.body().viewfinder())) {
+        if (Viewfinder.body().viewfinder() == dev.hackdanel.realcamera.spec.Finder.OVF) {
             // an optical finder shows its AF points and nothing else: no boxes around what the camera recognises
             AfPoints grid = Viewfinder.body().afPoints();
             if (grid != null) {
@@ -553,6 +553,8 @@ public final class ViewfinderHud {
         r.append(driveLabel(s.drive())).append("  ");
         String fs = Viewfinder.focusShiftLabel();
         if (fs != null) r.append(fs).append("  ");
+        String aeb = Viewfinder.bracketLabel();
+        if (aeb != null) r.append(aeb).append("  ");
         if (s.flashMode() != CameraSettings.FLASH_OFF) {
             boolean has = Viewfinder.flashGn() > 0;
             String f = switch (s.flashMode()) {

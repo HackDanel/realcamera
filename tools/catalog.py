@@ -322,12 +322,14 @@ BODIES = [
 
 def lens(key, name, brand, exif, mount, circle, focal, aperture, min_ap, min_focus, motor, af_speed, ois, blades,
          vig, sharp, dist, ca, flare, filter_mm, dims, look="black", rounded=True, bokeh="smooth", tc=False,
-         projection="rectilinear", tilt_shift=None, max_mag=0.0, tier="mid", character=None, transmission=None, loca=None):
+         projection="rectilinear", tilt_shift=None, max_mag=0.0, tier="mid", character=None, transmission=None, loca=None,
+         anamorphic=None):
     """focal: (min, max); aperture: (wide, tele); dist: (wide, tele); dims: (length mm, diameter mm).
 
     character: out-of-focus character, any of spherical (-1..1), field_curvature (mm at the image circle's corner),
     apodization (0..1, STF), obstruction (0..0.6, mirror lens), soft (0..1, soft-focus glow); transmission: light lost in the glass (EV, T-stop minus
-    f-stop); loca: axial colour relative to a typical lens (0 = apochromatic)."""
+    f-stop); loca: axial colour relative to a typical lens (0 = apochromatic); anamorphic: horizontal squeeze factor
+    (1.33: the picture is 1.33x wider than a spherical lens of the same focal length gives, oval bokeh, streak flares)."""
     optics = {"blades": blades, "rounded": rounded, "vignetting_ev": vig, "sharpness": sharp,
               "distortion_wide": dist[0], "distortion_tele": dist[1], "ca_px": ca, "flare": flare, "bokeh": bokeh}
     if projection != "rectilinear":
@@ -343,6 +345,8 @@ def lens(key, name, brand, exif, mount, circle, focal, aperture, min_ap, min_foc
         optics["transmission_loss_ev"] = transmission
     if loca is not None:
         optics["loca"] = loca
+    if anamorphic:
+        optics["anamorphic"] = anamorphic
     spec = {
         "brand": brand, "exif_lens_model": exif, "mount": rc(mount), "image_circle": circle,
         "focal_min": focal[0], "focal_max": focal[1], "aperture_wide": aperture[0], "aperture_tele": aperture[1],
@@ -354,7 +358,7 @@ def lens(key, name, brand, exif, mount, circle, focal, aperture, min_ap, min_foc
     label = f"{focal[0]}-{focal[1]}" if zoom else f"{focal[0]}"
     return {"key": key, "name": name, "spec": spec, "tier": tier, "zoom": zoom, "label": label,
             "length": dims[0], "diameter": dims[1], "look": look, "fixed": mount == "fixed",
-            "kind": "mirror" if (character or {}).get("obstruction", 0) > 0 else
+            "kind": "anamorphic" if anamorphic else "mirror" if (character or {}).get("obstruction", 0) > 0 else
             "fisheye" if projection != "rectilinear" else "tilt_shift" if tilt_shift else
             "macro" if max_mag >= 0.5 else "vintage" if motor == "none" else "zoom" if zoom else "prime"}
 
@@ -442,6 +446,16 @@ LENSES = [
          ST, 1.0, 0, 9, 1.2, 1.0, (-0.02, -0.02), 1.0, 0.5, 43, (52, 60), look="fuji", tier="entry", max_mag=0.13),
     lens("fuji_xf_56_f12", "Fujifilm XF 56mm F1.2 R WR", "Fujifilm", "XF56mmF1.2 R WR", "fuji_x", "apsc", (56, 56), (1.2, 1.2), 16, 0.5,
          L, 1.0, 0, 11, 1.3, 1.1, (0.0, 0.0), 0.8, 0.45, 67, (76, 73), look="fuji", tier="mid", max_mag=0.14),
+    # anamorphic (issue #22): SIRUI 50mm F1.8 1.33x for APS-C, manual focus, 67 mm filter, 0.85 m close focus
+    lens("sirui_50_f18_anamorphic_x", "SIRUI 50mm F1.8 1.33x Anamorphic (Fujifilm X)", "SIRUI", "50mm F1.8 1.33x Anamorphic", "fuji_x", "apsc",
+         (50, 50), (1.8, 1.8), 16, 0.85, N, 0, 0, 13, 1.4, 0.92, (0.0, 0.0), 1.3, 0.9, 67, (95, 72), look="black", tier="mid",
+         character={"spherical": 0.25}, anamorphic=1.33),
+    lens("sirui_50_f18_anamorphic_e", "SIRUI 50mm F1.8 1.33x Anamorphic (Sony E)", "SIRUI", "50mm F1.8 1.33x Anamorphic", "sony_e", "apsc",
+         (50, 50), (1.8, 1.8), 16, 0.85, N, 0, 0, 13, 1.4, 0.92, (0.0, 0.0), 1.3, 0.9, 67, (95, 72), look="black", tier="mid",
+         character={"spherical": 0.25}, anamorphic=1.33),
+    lens("sirui_50_f18_anamorphic_z", "SIRUI 50mm F1.8 1.33x Anamorphic (Nikon Z)", "SIRUI", "50mm F1.8 1.33x Anamorphic", "nikon_z", "apsc",
+         (50, 50), (1.8, 1.8), 16, 0.85, N, 0, 0, 13, 1.4, 0.92, (0.0, 0.0), 1.3, 0.9, 67, (95, 72), look="black", tier="mid",
+         character={"spherical": 0.25}, anamorphic=1.33),
     lens("fuji_xf_16_55_f28", "Fujifilm XF 16-55mm F2.8 R LM WR", "Fujifilm", "XF16-55mmF2.8 R LM WR", "fuji_x", "apsc", (16, 55), (2.8, 2.8), 22, 0.3,
          L, 1.0, 0, 9, 1.4, 1.1, (-0.05, 0.02), 0.8, 0.4, 77, (106, 83), look="fuji", tier="pro", max_mag=0.16),
     lens("fuji_xf_150_600", "Fujifilm XF 150-600mm F5.6-8 R LM OIS WR", "Fujifilm", "XF150-600mmF5.6-8 R LM OIS WR", "fuji_x", "apsc", (150, 600), (5.6, 8.0), 22, 2.4,

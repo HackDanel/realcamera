@@ -87,8 +87,11 @@ public final class DofAutotest {
         p.server.getCommands().performPrefixedCommand(p.createCommandSourceStack().withPermission(4).withSuppressedOutput(), command);
     }
 
-    /** Wear put on the next cameras' lens (issue #20). */
+    private static volatile BlockPos nightBase;
+
+    /** Wear put on the next cameras' lens (issue #20), and their exposure compensation (thirds). */
     private static volatile float lensDamage;
+    private static volatile int evCompThirds;
 
     private static ItemStack camera(String lens, double fNumber, float focusM) {
         return camera("sony_a7iv", lens, null, fNumber, focusM);
@@ -110,7 +113,7 @@ public final class DofAutotest {
         cam.set(RCComponents.CAMERA_PARTS.get(), parts);
         cam.set(RCComponents.CAMERA_SETTINGS.get(), CameraSettings.DEFAULT.withMode(CameraSettings.MODE_A)
                 .withApertureIndex(ExposureScales.nearestAperture(fNumber)).withFocusMode(CameraSettings.FOCUS_MF)
-                .withFocusDistance(focusM));
+                .withFocusDistance(focusM).withEvComp(evCompThirds));
         return cam;
     }
 
@@ -201,6 +204,12 @@ public final class DofAutotest {
 
     /** Merge the focus shift series on a computer ({@link StackJob}, the path behind its "Stack" button). */
     private static void stackSeries() {
+        stackSeries(5, false);
+    }
+
+    /** The last {@code n} shots merged on a computer; {@code hdr}: as an exposure bracket (the "HDR" button). */
+    private static void stackSeries(int n, boolean hdr) {
+        String done = hdr ? "gui.realcamera.computer.hdr_merged" : "gui.realcamera.computer.stacked";
         step("computer", () -> server(p -> {
             computer = p.blockPosition().offset(2, 0, 1);
             p.serverLevel().setBlockAndUpdate(computer, RCBlocks.COMPUTER.get().defaultBlockState()
@@ -220,27 +229,27 @@ public final class DofAutotest {
         }, 10);
         until("computer screen", () -> Minecraft.getInstance().screen instanceof ComputerScreen, 60);
         step("list card", () -> CardListings.refresh(stackCard), 20);
-        until("series listed", () -> listing().size() >= 5, 200);
+        until("series listed", () -> listing().size() >= n, 200);
         step("stack", () -> {
             List<PhotoMeta> all = listing();
-            // the series is the last five shots on the card
+            // the series is the last n shots on the card
             List<PhotoMeta> series = all.stream().sorted(Comparator.comparingLong(PhotoMeta::createdMillis))
-                    .skip(Math.max(0, all.size() - 5)).toList();
+                    .skip(Math.max(0, all.size() - n)).toList();
+            if (hdr) log("bracket exposures {}", series.stream().map(m -> m.exif().shutter() + "s/" + m.exif().iso()).toList());
             stackBefore = all.size();
             stackSources = series.stream().map(PhotoMeta::id).toList();
-            StackJob.start(series, computer, 0, key -> {
+            StackJob.start(series, computer, 0, hdr, key -> {
                 stackStatus = key;
                 log("stack status {}", key);
-                if ("gui.realcamera.computer.stacked".equals(key)) CardListings.refresh(stackCard);
+                if (done.equals(key)) CardListings.refresh(stackCard);
             });
         }, 5);
         until("stacked photo on the card", () -> listing().size() > stackBefore, 2400);
         step("stack check", () -> {
             var merged = listing().stream()
                     .filter(m -> m.editedFrom().filter(stackSources::contains).isPresent()).findFirst();
-            boolean ok = listing().size() == stackBefore + 1 && merged.isPresent()
-                    && "gui.realcamera.computer.stacked".equals(stackStatus);
-            log(ok ? "PASS focus stack: new photo {} on the card" : "FAIL focus stack: {} ({} -> {} photos)",
+            boolean ok = listing().size() == stackBefore + 1 && merged.isPresent() && done.equals(stackStatus);
+            log((ok ? "PASS " : "FAIL ") + (hdr ? "HDR merge" : "focus stack") + ": {} ({} -> {} photos)",
                     ok ? merged.get().id() : stackStatus, stackBefore, listing().size());
         }, 5);
         step("close computer", () -> {
@@ -375,11 +384,43 @@ public final class DofAutotest {
             boolean done = holder != null && p.getAdvancements().getOrStartProgress(holder).isDone();
             log(done ? "PASS advancement: focus stack" : "FAIL no focus stack advancement");
         }), 20);
+        // issue #24: a three-frame exposure bracket two stops apart, merged on the computer
+        step("give aeb", () -> {
+            Minecraft mc = Minecraft.getInstance();
+            ItemStack s = camera("sony_fe_50_f18", 8, 6.0f);
+            s.set(RCComponents.CAMERA_SETTINGS.get(), s.get(RCComponents.CAMERA_SETTINGS.get()).withAebShots(3).withAebStep(6));
+            mc.player.getInventory().setItem(0, s);
+            mc.gameMode.handleCreativeModeItemAdd(s, 36);
+            mc.player.setXRot(-5);
+            mc.player.xRotO = -5;
+        }, 10);
+        step("raise aeb", () -> {
+            Minecraft mc = Minecraft.getInstance();
+            mc.player.getInventory().selected = 0;
+            mc.options.keyUse.setDown(true);
+            mc.gameMode.useItem(mc.player, InteractionHand.MAIN_HAND);
+        }, 15);
+        until("viewfinder aeb", Viewfinder::isActive, 60);
+        step("settle aeb", () -> {}, 30);
+        step("shoot aeb", Viewfinder::debugPressShutter, 60);
+        until("stored aeb", () -> !PhotoCapture.busy() && "AEB 3".equals(Viewfinder.bracketLabel()), 1200);
+        step("lower aeb", () -> {
+            Minecraft mc = Minecraft.getInstance();
+            mc.options.keyUse.setDown(false);
+            mc.player.setXRot(12);
+            mc.player.xRotO = 12;
+            log("PASS exposure bracket");
+        }, 40);
+        stackSeries(3, true);
         // lens character: Helios swirl and soft background, STF apodisation
         shoot("helios f2", "sony_a7iv", "helios_44_2", "m42_to_e", 2, 6.0f);
         shoot("stf f2.8", "sony_fe_100_stf", 2.8, 6.0f);
         // autofocus: detail locks, a clear sky makes the lens hunt and give up
-        step("wall", () -> server(p -> cmd(p, "fill ~-8 ~ ~14 ~8 ~8 ~14 minecraft:white_concrete")), 40);
+        // midday again: the merges above take long enough for the light to fall towards dusk
+        step("wall", () -> server(p -> {
+            cmd(p, "time set 6000");
+            cmd(p, "fill ~-8 ~ ~14 ~8 ~8 ~14 minecraft:white_concrete");
+        }), 40);
         step("give af", () -> {
             Minecraft mc = Minecraft.getInstance();
             ItemStack s = camera("sony_fe_50_f18", 1.8, 1000f);
@@ -429,10 +470,6 @@ public final class DofAutotest {
         shoot("night cow f1.8", "sony_fe_85_f18", 1.8, 6.0f);
         shoot("night f5.6", "sony_fe_85_f18", 5.6, 6.0f);
         shoot("night helios f2", "sony_a7iv", "helios_44_2", "m42_to_e", 2, 6.0f);
-        // issue #20: the same lens worn: dust specks inside the discs
-        step("worn lens", () -> lensDamage = 0.9f, 1);
-        shoot("night worn helios f2", "sony_a7iv", "helios_44_2", "m42_to_e", 2, 6.0f);
-        step("clean lens", () -> lensDamage = 0, 1);
         shoot("night stf f2.8", "sony_fe_100_stf", 2.8, 6.0f);
         step("mirror view", () -> {
             var pl = Minecraft.getInstance().player;
@@ -553,9 +590,12 @@ public final class DofAutotest {
         }, 20);
         // issue #23: lanterns far behind a near focus at night, then a pool seen from above
         step("night scene", () -> server(p -> {
-            cmd(p, "tp @s ~300 ~ ~ 0 0");
+            // a platform in the air: the terrain there may be sea, and water would run into a cleared pit
+            cmd(p, "tp @s ~300 ~40 ~ 0 0");
+            cmd(p, "fill ~-12 ~-6 ~-4 ~12 ~-2 ~32 minecraft:stone");
         }), 40);
         step("night build", () -> server(p -> {
+            nightBase = p.blockPosition();
             cmd(p, "time set 18000");
             cmd(p, "fill ~-12 ~-1 ~-4 ~12 ~-1 ~32 minecraft:grass_block");
             cmd(p, "fill ~-12 ~ ~-4 ~12 ~10 ~32 minecraft:air");
@@ -566,11 +606,29 @@ public final class DofAutotest {
         }), 60);
         shoot("night lanterns", "sony_fe_85_f18", 1.8, 2.0f);
         analysisFlag("night lanterns", "night_bokeh", true);
+        // issue #20: the same lanterns through a worn lens: dust specks inside the discs
+        // (two stops under, so the discs are not clipped white: dust does not show in a blown highlight)
+        step("worn lens", () -> {
+            lensDamage = 0.9f;
+            evCompThirds = -6;
+        }, 1);
+        shoot("night lanterns worn", "sony_fe_85_f18", 1.8, 2.0f);
+        step("clean lens", () -> {
+            lensDamage = 0;
+            evCompThirds = 0;
+        }, 1);
+        // issue #22: an anamorphic lens: a 2:1 frame, upright oval discs, blue streaks
+        shoot("night lanterns anamorphic", "sony_a6400", "sirui_50_f18_anamorphic_e", null, 1.8, 2.0f);
         step("pool", () -> server(p -> {
+            // built from where the night scene stood (the player may have drifted since), and stood back on its edge
+            BlockPos b = nightBase;
             cmd(p, "time set 6000");
-            cmd(p, "fill ~-3 ~-4 ~2 ~3 ~-4 ~8 minecraft:sand");
-            cmd(p, "fill ~-3 ~-3 ~2 ~3 ~-1 ~8 minecraft:water");
-            cmd(p, "tp @s ~ ~ ~ 0 30");
+            cmd(p, String.format("setblock %d %d %d minecraft:air", b.getX(), b.getY(), b.getZ() + 2)); // the fence
+            cmd(p, String.format("fill %d %d %d %d %d %d minecraft:sand", b.getX() - 3, b.getY() - 4, b.getZ() + 2,
+                    b.getX() + 3, b.getY() - 4, b.getZ() + 8));
+            cmd(p, String.format("fill %d %d %d %d %d %d minecraft:water", b.getX() - 3, b.getY() - 3, b.getZ() + 2,
+                    b.getX() + 3, b.getY() - 1, b.getZ() + 8));
+            cmd(p, String.format("tp @s %d.5 %d %d.5 0 30", b.getX(), b.getY(), b.getZ()));
         }), 60);
         shoot("through water", "sony_fe_50_f18", 4, 3.0f);
         analysisFlag("through water", "through_water", true);

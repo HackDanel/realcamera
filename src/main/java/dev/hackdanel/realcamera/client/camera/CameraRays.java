@@ -200,28 +200,40 @@ public final class CameraRays {
         lastGw = gw;
         lastGh = gh;
         float skyFactor = level.getSkyDarken(1f);
-        for (int y = 0; y < gh; y++) {
+        // Plan M2: the casts run on all cores while the render thread waits here. Nothing changes the world meanwhile
+        // (the render thread is the one that applies chunk and block updates), and the casts only read block states.
+        // Light levels are read afterwards on this thread: the light storage's lookup cache is not safe to share.
+        HitResult[] hits = new HitResult[gw * gh];
+        Vec3[] dirs = new Vec3[gw * gh];
+        Entity[] cells = cellEntity;
+        java.util.stream.IntStream.range(0, gh).parallel().forEach(y -> {
             double v = 1 - (y + 0.5) * 2 / gh;
             for (int x = 0; x < gw; x++) {
+                int i = y * gw + x;
                 double u = (x + 0.5) * 2 / gw - 1;
                 Vec3 dir = direction(u, v);
                 HitResult hit = cast(dir);
+                dirs[i] = dir;
+                hits[i] = hit;
                 double d = planeDistance(hit, dir);
-                depth[y * gw + x] = (float) (Double.isInfinite(d) ? 10_000 : Math.max(0.05, d));
-                entity[y * gw + x] = hit.getType() == HitResult.Type.ENTITY ? 1 : 0;
-                if (hit instanceof EntityHitResult eh) cellEntity[y * gw + x] = eh.getEntity();
+                depth[i] = (float) (Double.isInfinite(d) ? 10_000 : Math.max(0.05, d));
+                entity[i] = hit.getType() == HitResult.Type.ENTITY ? 1 : 0;
+                if (hit instanceof EntityHitResult eh) cells[i] = eh.getEntity();
                 if (hit instanceof BlockHitResult bh && hit.getType() == HitResult.Type.BLOCK) {
-                    kind[y * gw + x] = surfaceKind(bh);
+                    kind[i] = surfaceKind(bh);
                 }
-                if (light != null && kind[y * gw + x] == dev.hackdanel.realcamera.processing.LayeredDepth.NONE
+                if (light != null && kind[i] == dev.hackdanel.realcamera.processing.LayeredDepth.NONE
                         && glassBefore(dir, hit)) {
-                    kind[y * gw + x] = dev.hackdanel.realcamera.processing.LayeredDepth.GLASS;
+                    kind[i] = dev.hackdanel.realcamera.processing.LayeredDepth.GLASS;
                 }
-                if (light != null) {
-                    light[y * gw + x] = hit.getType() == HitResult.Type.MISS ? 1f : lightAt(hit, skyFactor);
-                    ev[y * gw + x] = hit.getType() == HitResult.Type.MISS ? Float.NaN
-                            : (float) SceneMeter.sampleEv(level, hit, dir, day, ambient);
-                }
+            }
+        });
+        if (light != null) {
+            for (int i = 0; i < hits.length; i++) {
+                HitResult hit = hits[i];
+                light[i] = hit.getType() == HitResult.Type.MISS ? 1f : lightAt(hit, skyFactor);
+                ev[i] = hit.getType() == HitResult.Type.MISS ? Float.NaN
+                        : (float) SceneMeter.sampleEv(level, hit, dirs[i], day, ambient);
             }
         }
         return new float[][]{depth, light, entity, kind, ev};

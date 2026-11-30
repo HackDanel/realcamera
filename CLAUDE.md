@@ -190,6 +190,10 @@ dispatched via `ClientBridge.handlePayload`.
    seller (`Commission.TRADER`) and record sold pictures (`gameplay/SoldPhotos`, by original shot). The analysis
    biome is the focus point's (`PhotoMeta.sceneBiome`); frames developed while their author is offline are credited
    at login (`gameplay/PendingCredits`); lightning during an open shutter is added via `lightningStruck`.
+   Depth-of-field flags (`FrameAnalyzer.depthOfFieldFlags`, 24x16 outline rays, `Optics.blurredBackground`): `bokeh`
+   (sharp subject, ≥40% of the rest blurred by ≥1% of the frame height), `night_bokeh` (dark, ≥2 blurred cells at a
+   lamp), `through_water` (centre ray meets water before anything solid). `Commission.flag` orders them; a focus stack
+   sends its sources in `EditUploadBegin.stack` and counts `focus_stacks`.
 
 10. Flash in multiplayer: the `Shutter` packet carries the guide number the flash really gave (TTL power); the server
    clamps it to the flash spec and sends `FlashPop` (position above the lens, lens axis, GN) to players within 160
@@ -211,6 +215,21 @@ dispatched via `ClientBridge.handlePayload`.
    `DepthUpsampler.agrees`; the live DoF is off while untrusted), and `packRelight`: with a pack the photo is
    brightened from what the pack drew in the metered area vs the surfaces' reflectance (`PhotoCapture.Metering`),
    bounded to ±3 EV around the vanilla light curve. With a pack the capture does not resize the window (see 2).
+
+12. Quality settings (client config): `captureScale`, `captureAtWindowSize` (the no-resize path without a pack too),
+   `rayGrid`, `blurDevice` AUTO/GPU/CPU; AUTO decides once (`GpuBlur.decide`) and keeps it in `blurDeviceLearned`, so a
+   series never mixes paths. Timed long exposures develop at their nominal time (the accumulation overshoots by up to a
+   frame); only bulb uses the real one.
+
+13. Lens extras: worn lenses (`DAMAGE` on the lens stack) show dust specks inside bokeh discs (`BokehKernel.dust`, PCG
+   hash mirrored in `dof_bokeh.glsl` `rcDust`, seed `PhotoCapture.lensDustSeed`); spherical aberration shifts the focus
+   back on stopping down for ovf/rangefinder bodies (`Optics.stopDownFocusShiftMm`, `PhotoCapture.focusedAt`).
+   Anamorphic lenses (`optics.anamorphic`, squeeze): the frame is `OpticalChain.frameAspect()` = sensor aspect x squeeze
+   (use it, not `sensor().aspect()`, for anything about the field of view), discs are upright ovals
+   (`Character.squeeze`, kernel/drawBokeh/preview `Dust.z`), `ImagePipeline.anamorphicStreaks` draws blue lines.
+   Exposure bracketing: `aebShots/aebStep` settings, `Viewfinder.startBracket` (offsets `Exposure.bracketOffsetEv`; in M
+   with a set ISO the shutter steps), merged on the computer by the HDR button (`StackJob` hdr mode,
+   `processing/ExposureFusion`, Mertens with Laplacian pyramids).
 
 **Holding the camera.** `CameraBodyItem` has no vanilla use animation (SPYGLASS would win over the item's arm
 pose). `client/render/CameraItemExtensions`: third person returns the two-handed `CameraPose.ARM_POSE` (an

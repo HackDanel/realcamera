@@ -115,7 +115,7 @@ public class CameraBodyItem extends Item {
         }
         int used = getUseDuration(stack, entity) - remaining;
         boolean evf = dev.hackdanel.realcamera.camera.Specs.body(level.registryAccess(), stack)
-                .map(b -> b.viewfinder().equals("evf") || b.viewfinder().equals("hybrid")).orElse(true);
+                .map(b -> b.viewfinder() == dev.hackdanel.realcamera.spec.Finder.EVF || b.viewfinder() == dev.hackdanel.realcamera.spec.Finder.HYBRID).orElse(true);
         if (evf && used > 0 && used % EVF_DRAIN_TICKS == 0) {
             CameraHelper.drain(stack, 1);
             if (!CameraHelper.canFire(level.registryAccess(), stack)) {

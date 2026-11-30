@@ -180,6 +180,8 @@ public final class ImagePipeline {
             new SensorStage("vignetting and sharpness", f -> lens(f.img, f.w, f.h, f.p)),
             new SensorStage("wear", f -> f.img = wear(f.img, f.w, f.h, f.p)),
             new SensorStage("flare", f -> flare(f.img, f.w, f.h, f.p)),
+            new SensorStage("anamorphic streaks", f -> f.p.lens().character().squeeze() > 1.01,
+                    f -> anamorphicStreaks(f.img, f.w, f.h, f.p.lens().character().squeeze())),
             new SensorStage("mist filter", f -> f.extras().mist() > 0,
                     f -> f.img = mist(f.img, f.w, f.h, f.extras().mist())),
             // a soft-focus lens glows like a mist filter wide open; stopping down cuts the marginal rays that cause it
@@ -872,7 +874,7 @@ public final class ImagePipeline {
                 float k = pass == 0 ? 0 : (float) (1 / Math.max(1e-9, sum));
                 for (int y = Math.max(0, y0); y <= Math.min(h - 1, y1); y++) {
                     for (int x = Math.max(0, x0); x <= Math.min(w - 1, x1); x++) {
-                        double dx = x - hl.x, dy = y - hl.y;
+                        double dx = (x - hl.x) * shape.squeeze(), dy = y - hl.y; // anamorphic: an upright oval
                         double rr = Math.hypot(dx, dy);
                         // in front of the focus plane the aperture's image is inverted
                         double theta = hl.near ? Math.atan2(-dy, -dx) : Math.atan2(dy, dx);
@@ -1284,6 +1286,41 @@ public final class ImagePipeline {
      * Sun in or near the frame: veiling glare (lifts shadows, lowers contrast), aperture-shaped
      * ghosts along the line through the centre, and a starburst when stopped down.
      */
+    /**
+     * Issue #22: the cylinder elements of an anamorphic lens spread every bright light into a thin horizontal line,
+     * bluish from the coatings. What rises above a highlight threshold in each row is spread sideways with an
+     * exponential falloff (two recursive passes, linear in the width) and added back tinted.
+     */
+    static void anamorphicStreaks(float[] img, int w, int h, double squeeze) {
+        final float threshold = 1.5f;
+        double strength = 0.035 * Math.min(1, (squeeze - 1) / 0.33);
+        double reach = w * 0.12; // falloff length of the line
+        float a = (float) Math.exp(-1 / reach);
+        java.util.stream.IntStream.range(0, h).parallel().forEach(y -> {
+            float[] ex = new float[w], fw = new float[w];
+            boolean any = false;
+            for (int x = 0; x < w; x++) {
+                int j = (y * w + x) * 3;
+                float lum = 0.2126f * img[j] + 0.7152f * img[j + 1] + 0.0722f * img[j + 2];
+                ex[x] = Math.max(0, lum - threshold);
+                any |= ex[x] > 0;
+            }
+            if (!any) return;
+            float run = 0;
+            for (int x = 0; x < w; x++) fw[x] = run = run * a + ex[x];
+            run = 0;
+            for (int x = w - 1; x >= 0; x--) {
+                float both = fw[x] + run * a;
+                run = run * a + ex[x];
+                float g = (float) (strength * both * (1 - a));
+                int j = (y * w + x) * 3;
+                img[j] += g * 0.35f;
+                img[j + 1] += g * 0.6f;
+                img[j + 2] += g * 1.0f;
+            }
+        });
+    }
+
     static void flare(float[] img, int w, int h, ImageParams p) {
         ImageParams.Sun sun = p.sun();
         double strength = sun.strength() * p.lens().flare();

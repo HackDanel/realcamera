@@ -114,6 +114,14 @@ public record OpticalChain(CameraBodySpec body, LensSpec lens, @Nullable Adapter
      * Vertical field of view to render the frame with: the sensor's for normal lenses, a capped wide view for
      * fisheyes (remapped later), a slightly wider one for a shifted lens.
      */
+    /**
+     * Width : height of the picture: the sensor's, widened by an anamorphic lens's squeeze (a 3:2 sensor behind a
+     * 1.33x lens gives a 2:1 frame, issue #22). Everything about the field of view uses this, not the sensor's.
+     */
+    public float frameAspect() {
+        return sensor().aspect() * lens().optics().squeeze();
+    }
+
     public double renderVfovDeg(float focal, CameraSettings s) {
         return renderVfovDeg(focal, s, 1e9);
     }
