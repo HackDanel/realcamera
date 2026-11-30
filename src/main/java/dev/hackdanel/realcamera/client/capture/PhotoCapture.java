@@ -243,13 +243,17 @@ public final class PhotoCapture {
         Shot shot = pending;
         pending = null;
         Window window = mc.getWindow();
-        int longSide = shot.chain().sensor().outputLongSide();
+        // weaker machines render at a share of the sensor's resolution (client config)
+        int longSide = Math.max(640, (int) Math.round(shot.chain().sensor().outputLongSide()
+                * dev.hackdanel.realcamera.config.ClientConfig.CAPTURE_SCALE.get()));
         float aspect = shot.chain().sensor().aspect();
         int w = aspect >= 1 ? longSide : Math.round(longSide * aspect);
         int h = aspect >= 1 ? Math.round(longSide / aspect) : longSide;
         boolean pack = ShaderCompat.packInUse();
+        // with a pack the window is never resized (see Active.noResize); without one only if the player says so
+        boolean windowSize = pack || dev.hackdanel.realcamera.config.ClientConfig.CAPTURE_AT_WINDOW_SIZE.get();
         int ww = window.getWidth(), wh = window.getHeight();
-        if (pack && ww >= 16 && wh >= 16) {
+        if (windowSize && ww >= 16 && wh >= 16) {
             // the crop of the window with the sensor's aspect
             float winAspect = (float) ww / wh;
             if (winAspect >= aspect) {
@@ -262,7 +266,7 @@ public final class PhotoCapture {
         }
         active = new Active(shot, mc.options.hideGui, mc.getCameraEntity(), ww, wh, w, h);
         active.pack = pack;
-        if (pack && ww >= 16 && wh >= 16) {
+        if (windowSize && ww >= 16 && wh >= 16) {
             Active a = active;
             a.noResize = true;
             a.fw = ww;
@@ -318,7 +322,7 @@ public final class PhotoCapture {
                 finish(mc, a);
                 return;
             }
-            int gw = 192, gh = Math.max(1, Math.round(gw / a.shot.chain().sensor().aspect()));
+            int gw = rayGrid(), gh = Math.max(1, Math.round(gw / a.shot.chain().sensor().aspect()));
             CameraRays rays = rays(mc, a.shot);
             float[][] grids = rays.grids(gw, gh, true);
             VoxelLight voxels = voxels(mc, rays, a.pack);
@@ -451,7 +455,7 @@ public final class PhotoCapture {
         if (a.startNanos < 0) {
             a.startNanos = System.nanoTime();
             a.sum = new float[a.w * a.h * 3];
-            a.gw = 192;
+            a.gw = rayGrid();
             a.gh = Math.max(1, Math.round(a.gw / a.shot.chain().sensor().aspect()));
             a.rays = rays(mc, a.shot);
             float[][] grids = a.rays.grids(a.gw, a.gh, true);
@@ -739,6 +743,7 @@ public final class PhotoCapture {
 
     private static void submit(Minecraft mc, Frame frame) {
         Shot shot = frame.shot();
+        dev.hackdanel.realcamera.config.ClientConfig.applyBlurDevice(); // the player may have changed it meanwhile
         LightSources.Found emitters = lightSources(shot, frame.rays(), frame.rgb(), frame.linear(), frame.gpuDepth(),
                 frame.w(), frame.h(), frame.pack());
         frame.timer().mark("find light sources");
@@ -982,6 +987,11 @@ public final class PhotoCapture {
         } else {
             RealCamera.LOGGER.debug("Shot stages {}x{}: {}", w, h, timer.summary());
         }
+    }
+
+    /** Width of the ray grid (client config; 192 by default). */
+    private static int rayGrid() {
+        return dev.hackdanel.realcamera.config.ClientConfig.RAY_GRID.get();
     }
 
     /** Brightening of a dimly drawn scene (1 in daylight, up to 16x by night or in a dark cave). */

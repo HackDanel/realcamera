@@ -131,7 +131,10 @@ public final class GpuLensBlur implements GpuBlur.Backend {
                 restoreState(saved);
                 long ms = (System.nanoTime() - t0) / 1_000_000;
                 renderMs += ms;
-                if (ms > SLOW_STEP_MS) fail("a step took " + ms + " ms: the graphics card is slower than the CPU here");
+                if (ms > SLOW_STEP_MS) {
+                    fail("a step took " + ms + " ms: the graphics card is slower than the CPU here");
+                    GpuBlur.disableGpu(); // for good (the client config keeps it), unless the player picks the card
+                }
             }
         };
         if (RenderSystem.isOnRenderThread()) return wrapped.get();

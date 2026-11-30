@@ -126,16 +126,51 @@ public final class GpuBlur {
         cpuCost = learn(cpuCost, ms / units(job));
     }
 
+    /** Where the layers are blurred: chosen by measuring ({@code AUTO}) or set by the player. */
+    public enum Mode { AUTO, GPU, CPU }
+
+    private static volatile Mode mode = Mode.AUTO;
+    /** AUTO's decision once made (true: the card), null while still measuring. Kept in the client config. */
+    private static volatile Boolean decided;
+    private static volatile java.util.function.Consumer<Boolean> onDecided;
+
     /**
-     * The job's layers from the backend, or null (no backend, it failed, or Java is faster here): then Java does
-     * them. The first job tries the card, the next one Java; after that the faster one, unless the card is not
-     * clearly faster (its work also takes render-thread time from the game).
+     * @param m        the player's choice
+     * @param learned  AUTO's decision from an earlier session, or null to measure
+     * @param listener told once AUTO has decided (to keep it), may be null
+     */
+    public static void configure(Mode m, Boolean learned, java.util.function.Consumer<Boolean> listener) {
+        mode = m == null ? Mode.AUTO : m;
+        decided = learned;
+        onDecided = listener;
+    }
+
+    /** Forget the timings (tests). */
+    static synchronized void resetTimings() {
+        gpuCost = Double.NaN;
+        cpuCost = Double.NaN;
+    }
+
+    /** The path AUTO settled on (true: the card), null while still measuring. */
+    public static Boolean decided() {
+        return decided;
+    }
+
+    /**
+     * The job's layers from the backend, or null (no backend, it failed, or Java does them): then Java does them.
+     * AUTO measures once: the first job tries the card, the next one Java; then it decides for good (the card only
+     * if clearly faster: its work also takes render-thread time from the game) and the decision is kept, so a
+     * series or a focus stack is never developed half on one path and half on the other.
      */
     static Result tryLayers(Job job) {
         Backend b = backend;
-        if (b == null || Boolean.getBoolean("realcamera.cpuDevelop")) return null;
-        boolean gpuKnown = !Double.isNaN(gpuCost), cpuKnown = !Double.isNaN(cpuCost);
-        if (gpuKnown && (!cpuKnown || gpuCost * 1.5 > cpuCost)) return null;
+        if (b == null || Boolean.getBoolean("realcamera.cpuDevelop") || mode == Mode.CPU) return null;
+        if (mode == Mode.AUTO) {
+            Boolean d = decided;
+            if (d == null) d = decide();
+            if (d != null && !d) return null;
+            if (d == null && !Double.isNaN(gpuCost)) return null; // measured the card, now Java
+        }
         try {
             long t0 = System.nanoTime();
             Result r = b.layers(job);
@@ -147,6 +182,26 @@ public final class GpuBlur {
             return r;
         } catch (RuntimeException e) {
             return null;
+        }
+    }
+
+    /** AUTO's decision once both paths have been timed; null before. */
+    private static synchronized Boolean decide() {
+        if (decided != null) return decided;
+        if (Double.isNaN(gpuCost) || Double.isNaN(cpuCost)) return null;
+        decided = gpuCost * 1.5 <= cpuCost;
+        var l = onDecided;
+        if (l != null) l.accept(decided);
+        return decided;
+    }
+
+    /** The card stopped working (a step too slow or an error): Java from now on, and AUTO remembers it. */
+    public static synchronized void disableGpu() {
+        backend = null;
+        if (mode == Mode.AUTO && !Boolean.FALSE.equals(decided)) {
+            decided = false;
+            var l = onDecided;
+            if (l != null) l.accept(false);
         }
     }
 }
