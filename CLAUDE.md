@@ -198,6 +198,12 @@ dispatched via `ClientBridge.handlePayload`.
    multiplicative scene brightening, source glare and an afterimage, drawn at `RenderGuiEvent.Pre` so shader packs do
    not matter. `PhotoCapture.remoteFlash` adds other photographers' flashes to an open exposure as a per-pixel light
    grid with shadows (`ImageParams.Extras.otherFlash`).
+   Own flash: the maths is `optics/FlashExposure` (TTL from a pre-flash over the 9x6 meter grid with surface angles,
+   HSS, curtain, AUTO when the program speed is slower than the handheld limit, gradual fill above EV 9); the light per
+   pixel is `processing/FlashLight` (10 cm above the lens, beam cone shared with remote flashes, real distance, Lambert
+   with the axis normal from `VoxelLight.View.axisNormal`), shadows from shadow rays on the ray grid
+   (`PhotoCapture.ownFlashShadow`, not applied to pixels nearer than the ray surface). The flash stage runs before the
+   exposure (light divided by the exposure multiplier, no frame copy), so GND and CPL dim it too.
 11. Shader packs: `mixin/client/IrisCenterDepthMixin` (@Pseudo, Iris optional) overwrites Iris's `centerDepthSmooth`
    with the lens focus distance while the camera is raised, so a pack's own DoF focuses with the lens.
    `client/render/ShaderCompat` (Iris API by reflection) — pack in use, shadow pass (level-stage
