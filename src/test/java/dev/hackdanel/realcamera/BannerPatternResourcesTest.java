@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -27,8 +28,8 @@ class BannerPatternResourcesTest {
         for (String id : List.of("aperture_star", "shutter_125")) {
             require("assets/realcamera/models/item/banner_pattern_" + id + ".json", problems);
             require("assets/realcamera/textures/item/banner_pattern_" + id + ".png", problems);
-            requireMask("assets/realcamera/textures/entity/banner/" + id + ".png", problems);
-            requireMask("assets/realcamera/textures/entity/shield/" + id + ".png", problems);
+            checkBanner("assets/realcamera/textures/entity/banner/" + id + ".png", problems);
+            checkShield("assets/realcamera/textures/entity/shield/" + id + ".png", problems);
             require("data/realcamera/banner_pattern/" + id + ".json", problems);
             require("data/realcamera/tags/banner_pattern/pattern_item/" + id + ".json", problems);
             require("data/realcamera/recipe/banner_pattern_" + id + ".json", problems);
@@ -64,24 +65,54 @@ class BannerPatternResourcesTest {
         if (!Files.exists(RESOURCES.resolve(path))) problems.add("missing " + path);
     }
 
-    private static void requireMask(String path, List<String> problems) throws IOException {
-        Path file = RESOURCES.resolve(path);
-        if (!Files.exists(file)) {
-            problems.add("missing " + path);
-            return;
-        }
-        var image = ImageIO.read(file.toFile());
-        if (image == null || image.getWidth() != 64 || image.getHeight() != 64) {
-            problems.add("banner mask is not 64x64: " + path);
-            return;
-        }
-        for (int y = 0; y < image.getHeight(); y++) {
-            for (int x = 0; x < image.getWidth(); x++) {
-                if ((image.getRGB(x, y) >>> 24) != 0 && (x > 20 || y > 40)) {
-                    problems.add("banner mask leaves the visible cloth area: " + path);
+    /** The front face is x 1..20, the back one x 22..41 (mirrored), both y 1..40. */
+    private static void checkBanner(String path, List<String> problems) throws IOException {
+        BufferedImage image = mask(path, problems);
+        if (image == null) return;
+        for (int y = 0; y < 64; y++) {
+            for (int x = 0; x < 64; x++) {
+                boolean onCloth = y >= 1 && y <= 40 && ((x >= 1 && x <= 20) || (x >= 22 && x <= 41));
+                if (opaque(image, x, y) && !onCloth) {
+                    problems.add("banner mask leaves the cloth faces at " + x + "," + y + ": " + path);
+                    return;
+                }
+                if (onCloth && x <= 20 && opaque(image, x, y) != opaque(image, 42 - x, y)) {
+                    problems.add("back of the banner does not mirror the front at " + x + "," + y + ": " + path);
                     return;
                 }
             }
         }
+    }
+
+    /** A shield shows x 2..11, y 2..21 of its pattern. */
+    private static void checkShield(String path, List<String> problems) throws IOException {
+        BufferedImage image = mask(path, problems);
+        if (image == null) return;
+        for (int y = 0; y < 64; y++) {
+            for (int x = 0; x < 64; x++) {
+                if (opaque(image, x, y) && (x < 2 || x > 11 || y < 2 || y > 21)) {
+                    problems.add("shield mask leaves the visible plate at " + x + "," + y + ": " + path);
+                    return;
+                }
+            }
+        }
+    }
+
+    private static BufferedImage mask(String path, List<String> problems) throws IOException {
+        Path file = RESOURCES.resolve(path);
+        if (!Files.exists(file)) {
+            problems.add("missing " + path);
+            return null;
+        }
+        BufferedImage image = ImageIO.read(file.toFile());
+        if (image == null || image.getWidth() != 64 || image.getHeight() != 64) {
+            problems.add("mask is not 64x64: " + path);
+            return null;
+        }
+        return image;
+    }
+
+    private static boolean opaque(BufferedImage image, int x, int y) {
+        return (image.getRGB(x, y) >>> 24) != 0;
     }
 }

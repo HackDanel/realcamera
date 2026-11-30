@@ -21,7 +21,7 @@ public final class RCBannerPatterns {
         TagKey<BannerPattern> tag = TagKey.create(Registries.BANNER_PATTERN,
                 RealCamera.id("pattern_item/" + id));
         DeferredItem<BannerPatternItem> item = ITEMS.register("banner_pattern_" + id,
-                () -> new BannerPatternItem(tag, new Item.Properties()));
+                () -> new BannerPatternItem(tag, new Item.Properties().stacksTo(1)));
         return new Entry(tag, item);
     }
 
