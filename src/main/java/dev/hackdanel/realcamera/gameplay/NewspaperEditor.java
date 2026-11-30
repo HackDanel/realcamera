@@ -47,11 +47,20 @@ public final class NewspaperEditor {
                     ImmutableSet.of(), RCSounds.SHUTTER_MIRRORLESS.get()));
 
     /** One kind of order: what to photograph and how good, with the emerald range it pays. */
-    private record Order(String entity, String biome, String phenomenon, int stars, int minPay, int maxPay) {
+    private record Order(String entity, String biome, String phenomenon, int stars, int minPay, int maxPay, String flag) {
+        Order(String entity, String biome, String phenomenon, int stars, int minPay, int maxPay) {
+            this(entity, biome, phenomenon, stars, minPay, maxPay, null);
+        }
+
         Commission commission(int tier) {
             return new Commission(Optional.ofNullable(entity), Optional.ofNullable(biome), Optional.ofNullable(phenomenon),
-                    stars, tier);
+                    stars, tier, Optional.ofNullable(flag));
         }
+    }
+
+    /** An order on how the picture is taken (issue #23): "bokeh", "night_bokeh" … with an optional subject. */
+    private static Order taken(String flag, String entity, int stars, int min, int max) {
+        return new Order(entity == null ? null : "minecraft:" + entity, null, null, stars, min, max, flag);
     }
 
     private static Order creature(String id, int stars, int min, int max) {
@@ -73,15 +82,17 @@ public final class NewspaperEditor {
                     biome("beach", 1, 2, 4)),
             List.of(creature("horse", 2, 4, 7), creature("fox", 2, 5, 8), creature("wolf", 2, 4, 7), creature("cat", 2, 4, 7),
                     creature("parrot", 2, 5, 8), creature("goat", 2, 5, 8), creature("frog", 2, 5, 8), creature("turtle", 2, 5, 8),
-                    biome("desert", 1, 4, 6), biome("snowy_plains", 1, 4, 6), biome("jungle", 1, 5, 7), biome("swamp", 1, 4, 6)),
+                    biome("desert", 1, 4, 6), biome("snowy_plains", 1, 4, 6), biome("jungle", 1, 5, 7), biome("swamp", 1, 4, 6),
+                    taken("bokeh", "villager", 2, 5, 8)),
             List.of(new Order("minecraft:panda", "minecraft:bamboo_jungle", null, 2, 10, 14), creature("polar_bear", 2, 9, 13),
                     creature("axolotl", 2, 9, 13), creature("dolphin", 2, 9, 13), creature("bee", 2, 8, 12), creature("armadillo", 2, 9, 13),
                     creature("camel", 2, 8, 12), creature("sniffer", 2, 10, 14), phenomenon("sunset", 2, 8, 12),
-                    phenomenon("rain", 2, 8, 11), biome("cherry_grove", 2, 8, 12), biome("badlands", 2, 8, 12)),
+                    phenomenon("rain", 2, 8, 11), biome("cherry_grove", 2, 8, 12), biome("badlands", 2, 8, 12),
+                    taken("bokeh", "fox", 2, 10, 14), taken("through_water", null, 2, 8, 12)),
             List.of(creature("strider", 2, 14, 20), creature("ghast", 2, 14, 20), creature("piglin", 2, 12, 18),
                     creature("blaze", 2, 14, 20), creature("enderman", 2, 12, 18), creature("mooshroom", 2, 16, 22),
                     phenomenon("thunderstorm", 2, 14, 20), phenomenon("full_moon", 2, 14, 20), phenomenon("starry_night", 2, 12, 18),
-                    biome("ice_spikes", 2, 14, 20), biome("mushroom_fields", 2, 16, 22)),
+                    biome("ice_spikes", 2, 14, 20), biome("mushroom_fields", 2, 16, 22), taken("night_bokeh", null, 2, 14, 20)),
             List.of(creature("warden", 2, 32, 48), creature("ender_dragon", 2, 36, 56), creature("wither", 2, 32, 48),
                     creature("elder_guardian", 2, 28, 40), creature("breeze", 2, 24, 36), phenomenon("lightning", 2, 26, 40),
                     phenomenon("end_sky", 3, 24, 36), phenomenon("star_trails", 3, 26, 40)));

@@ -14,13 +14,19 @@ import net.minecraft.network.codec.StreamCodec;
  * against it instead of comparing components.
  */
 public record Commission(Optional<String> entity, Optional<String> biome, Optional<String> phenomenon, int minStars,
-                         int tier) {
+                         int tier, Optional<String> flag) {
+    public Commission(Optional<String> entity, Optional<String> biome, Optional<String> phenomenon, int minStars, int tier) {
+        this(entity, biome, phenomenon, minStars, tier, Optional.empty());
+    }
+
     public static final Codec<Commission> CODEC = RecordCodecBuilder.create(i -> i.group(
             Codec.STRING.optionalFieldOf("entity").forGetter(Commission::entity),
             Codec.STRING.optionalFieldOf("biome").forGetter(Commission::biome),
             Codec.STRING.optionalFieldOf("phenomenon").forGetter(Commission::phenomenon),
             Codec.INT.optionalFieldOf("min_stars", 1).forGetter(Commission::minStars),
-            Codec.INT.optionalFieldOf("tier", 1).forGetter(Commission::tier)
+            Codec.INT.optionalFieldOf("tier", 1).forGetter(Commission::tier),
+            // how it must be taken ("bokeh": a sharp subject against a blurred background, see PhotoConditions)
+            Codec.STRING.optionalFieldOf("flag").forGetter(Commission::flag)
     ).apply(i, Commission::new));
     public static final StreamCodec<ByteBuf, Commission> STREAM_CODEC = ByteBufCodecs.fromCodec(CODEC);
 
@@ -38,6 +44,7 @@ public record Commission(Optional<String> entity, Optional<String> biome, Option
         if (a.stars() < minStars) return false;
         if (entity.isPresent() && !a.shows(entity.get())) return false;
         if (biome.isPresent() && !meta.sceneBiome().equals(biome.get())) return false;
+        if (flag.isPresent() && !a.has(dev.hackdanel.realcamera.gameplay.PhotoConditions.flag(flag.get()))) return false;
         return phenomenon.isEmpty() || a.phenomena().contains(phenomenon.get());
     }
 }

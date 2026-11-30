@@ -95,7 +95,8 @@ public final class StackJob {
             int[] size = new int[2];
             int[] small = ImagePipeline.downscale(result, w, h, ServerConfig.MAX_UPLOAD_RESOLUTION.get(), size);
             byte[] upload = JpegCodec.encode(small, size[0], size[1], 0.85f);
-            Minecraft.getInstance().execute(() -> PhotoUploader.uploadEdit(computer, frames.get(0).id(), slot, upload, id -> {
+            Minecraft.getInstance().execute(() -> PhotoUploader.uploadEdit(computer, frames.get(0).id(), slot, upload,
+                    frames.stream().map(PhotoMeta::id).toList(), id -> {
                 Path dir = Minecraft.getInstance().gameDirectory.toPath().resolve("realcamera_cache").resolve("edits");
                 try {
                     Files.createDirectories(dir);

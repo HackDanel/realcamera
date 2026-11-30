@@ -66,7 +66,13 @@ public record PhotoMeta(UUID id, UUID authorId, String authorName, long createdM
         ).apply(i, Analysis::new));
 
         public static final int FLAG_TRIPOD = 1, FLAG_FILM = 2, FLAG_FLASH = 4, FLAG_ELECTRONIC = 8, FLAG_FISHEYE = 16,
-                FLAG_TILT_SHIFT = 32, FLAG_ADAPTER = 64, FLAG_MEDIUM_FORMAT = 128, FLAG_UNDERWATER = 256;
+                FLAG_TILT_SHIFT = 32, FLAG_ADAPTER = 64, FLAG_MEDIUM_FORMAT = 128, FLAG_UNDERWATER = 256,
+                /** A sharp subject against a strongly blurred background (issue #23). */
+                FLAG_BOKEH = 512,
+                /** Lamps or fires blurred into discs in the dark (issue #23). */
+                FLAG_NIGHT_BOKEH = 1024,
+                /** Taken from above water through its surface (issue #23). */
+                FLAG_THROUGH_WATER = 2048;
 
         public boolean has(int flag) {
             return (flags & flag) != 0;

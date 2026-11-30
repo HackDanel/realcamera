@@ -1,0 +1,26 @@
+{
+  "display": {
+    "icon": {
+      "id": "minecraft:prismarine_crystals"
+    },
+    "title": {
+      "translate": "advancements.realcamera.through_water.title"
+    },
+    "description": {
+      "translate": "advancements.realcamera.through_water.description"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "done": {
+      "trigger": "realcamera:photo_taken",
+      "conditions": {
+        "flag": "through_water"
+      }
+    }
+  },
+  "parent": "realcamera:underwater"
+}

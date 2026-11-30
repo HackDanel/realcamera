@@ -36,7 +36,14 @@ public final class PhotoUploader {
     /** An edited picture saved from the computer as a new photo on the card in it. */
     public static void uploadEdit(net.minecraft.core.BlockPos computer, UUID source, int slot, byte[] jpeg,
                                   java.util.function.Consumer<UUID> onStored, java.util.function.Consumer<String> onRejected) {
-        queue.addLast(new Job(nextId++, id -> new Payloads.EditUploadBegin(id, computer, slot, source, jpeg.length),
+        uploadEdit(computer, source, slot, jpeg, java.util.List.of(), onStored, onRejected);
+    }
+
+    /** {@code stack}: the frames a focus stack was fused from (the server counts the deed). */
+    public static void uploadEdit(net.minecraft.core.BlockPos computer, UUID source, int slot, byte[] jpeg,
+                                  java.util.List<UUID> stack, java.util.function.Consumer<UUID> onStored,
+                                  java.util.function.Consumer<String> onRejected) {
+        queue.addLast(new Job(nextId++, id -> new Payloads.EditUploadBegin(id, computer, slot, source, jpeg.length, stack),
                 jpeg, onStored, onRejected, true));
         pump();
     }

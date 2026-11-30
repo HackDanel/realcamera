@@ -18,6 +18,9 @@ public final class PhotoConditions {
             case "adapter" -> PhotoMeta.Analysis.FLAG_ADAPTER;
             case "medium_format" -> PhotoMeta.Analysis.FLAG_MEDIUM_FORMAT;
             case "underwater" -> PhotoMeta.Analysis.FLAG_UNDERWATER;
+            case "bokeh" -> PhotoMeta.Analysis.FLAG_BOKEH;
+            case "night_bokeh" -> PhotoMeta.Analysis.FLAG_NIGHT_BOKEH;
+            case "through_water" -> PhotoMeta.Analysis.FLAG_THROUGH_WATER;
             default -> 0;
         };
     }

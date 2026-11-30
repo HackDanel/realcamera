@@ -1,0 +1,27 @@
+{
+  "display": {
+    "icon": {
+      "id": "minecraft:spyglass"
+    },
+    "title": {
+      "translate": "advancements.realcamera.focus_stack.title"
+    },
+    "description": {
+      "translate": "advancements.realcamera.focus_stack.description"
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "done": {
+      "trigger": "realcamera:event",
+      "conditions": {
+        "event": "focus_stacks",
+        "min": 1
+      }
+    }
+  },
+  "parent": "realcamera:editor"
+}

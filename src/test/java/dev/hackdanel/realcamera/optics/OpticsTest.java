@@ -49,4 +49,16 @@ class OpticsTest {
         assertEquals(1 / 50.0, Optics.handheldLimit(50, 0), 1e-9);
         assertEquals(8 / 50.0, Optics.handheldLimit(50, 3), 1e-9);
     }
+
+    @Test
+    void blurredBackgroundPortraitVersusLandscape() {
+        // a villager 3 m away against a hillside 20 m behind; two cells on the subject, two of sky
+        double[] d = {3, 3, 20, 20, 20, 20, 25, 30, 0, 0};
+        boolean[] subject = {true, true, false, false, false, false, false, false, false, false};
+        double portrait = Optics.blurredBackground(d, subject, 85, 1.8, 3, 24);
+        assertEquals(0.75, portrait, 1e-9, "6 of 8 background cells hit, all blurred; the sky is not");
+        assertEquals(0, Optics.blurredBackground(d, subject, 24, 8, 3, 24), 1e-9, "24 mm f/8: everything sharp enough");
+        // focused on the background, the near subject cells are left out anyway
+        assertEquals(0, Optics.blurredBackground(d, subject, 85, 1.8, 20, 24), 0.13);
+    }
 }

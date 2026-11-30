@@ -746,6 +746,9 @@
   "tooltip.realcamera.commission": "Заказ газеты — нужен отпечаток:",
   "tooltip.realcamera.commission.in": "в биоме «%s»",
   "tooltip.realcamera.commission.stars": "Не меньше %s",
+  "tooltip.realcamera.commission.flag.bokeh": "резко, на сильно размытом фоне",
+  "tooltip.realcamera.commission.flag.night_bokeh": "ночные огни, размытые в диски боке",
+  "tooltip.realcamera.commission.flag.through_water": "снято сквозь поверхность воды",
   "realcamera.dimension.minecraft.overworld": "Верхний мир",
   "realcamera.dimension.minecraft.the_nether": "Незер",
   "realcamera.dimension.minecraft.the_end": "Энд",
@@ -846,5 +849,13 @@
   "realcamera.step_up_ring.realcamera.step_up_95_112": "Повышающее кольцо 95→112 мм",
   "realcamera.lens.realcamera.sony_fe_100_stf": "Sony FE 100mm F2.8 STF GM OSS",
   "realcamera.lens.realcamera.nikon_reflex_500_f8": "Nikon Reflex-NIKKOR 500mm f/8",
-  "realcamera.lens.realcamera.canon_ef_135_f28_sf": "Canon EF 135mm f/2.8 Softfocus"
+  "realcamera.lens.realcamera.canon_ef_135_f28_sf": "Canon EF 135mm f/2.8 Softfocus",
+  "advancements.realcamera.bokeh.title": "Сливочное боке",
+  "advancements.realcamera.bokeh.description": "Резкий объект на сильно размытом фоне",
+  "advancements.realcamera.night_bokeh.title": "Огни в боке",
+  "advancements.realcamera.night_bokeh.description": "Размойте фонари или огни в диски боке ночью",
+  "advancements.realcamera.through_water.title": "Сквозь воду",
+  "advancements.realcamera.through_water.description": "Снимите сквозь поверхность воды сверху",
+  "advancements.realcamera.focus_stack.title": "Склейка по фокусу",
+  "advancements.realcamera.focus_stack.description": "Склейте серию сдвига фокуса на компьютере"
 }

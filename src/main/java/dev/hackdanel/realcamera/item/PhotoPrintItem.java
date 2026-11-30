@@ -49,6 +49,8 @@ public class PhotoPrintItem extends Item {
                     dev.hackdanel.realcamera.gameplay.PhotoEvents.pageName("biome/" + b))).withStyle(ChatFormatting.WHITE)));
             order.phenomenon().ifPresent(p -> lines.add(Component.literal(" • ").append(
                     dev.hackdanel.realcamera.gameplay.PhotoEvents.pageName("phenomenon/" + p)).withStyle(ChatFormatting.WHITE)));
+            order.flag().ifPresent(f -> lines.add(Component.literal(" • ").append(
+                    Component.translatable("tooltip.realcamera.commission.flag." + f)).withStyle(ChatFormatting.WHITE)));
             lines.add(Component.translatable("tooltip.realcamera.commission.stars", "★".repeat(order.minStars()))
                     .withStyle(ChatFormatting.YELLOW));
         }

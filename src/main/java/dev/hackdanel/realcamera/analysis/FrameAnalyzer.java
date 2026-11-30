@@ -183,6 +183,7 @@ public final class FrameAnalyzer {
         if (chain.adapter() != null) flags |= PhotoMeta.Analysis.FLAG_ADAPTER;
         if (chain.sensor().widthMm() > 40) flags |= PhotoMeta.Analysis.FLAG_MEDIUM_FORMAT;
         if (underwater) flags |= PhotoMeta.Analysis.FLAG_UNDERWATER;
+        flags |= depthOfFieldFlags(level, viewer, frame, chain, focal, info, subjects, dayTime, underwater);
         double mag = chain.magnification(focal, Math.max(0.05, info.focusM()));
 
         // ---------------------------------------------------------------- natural phenomena
@@ -231,6 +232,70 @@ public final class FrameAnalyzer {
             return a.withPhenomena(p);
         }
         return a;
+    }
+
+    private static final int DOF_GX = 24, DOF_GY = 16;
+
+    /**
+     * Issue #23, what the depth of field did: a sharp subject against a strongly blurred background (bokeh), lamps
+     * blurred into discs in the dark (night bokeh), and a picture taken through the water's surface. A 24 x 16 grid of
+     * rays against block outlines (torches and lanterns count) gives the distance per cell; the blur per cell is the
+     * lens's own ({@link Optics#blurredBackground}).
+     */
+    private static int depthOfFieldFlags(ServerLevel level, Entity viewer, Frame frame, OpticalChain chain, float focal,
+                                         Payloads.ShotInfo info, List<PhotoMeta.Subject> subjects, int dayTime,
+                                         boolean underwater) {
+        int flags = 0;
+        double n = Math.max(0.7, info.fNumber()), focus = Math.max(0.05, info.focusM());
+        double heightMm = chain.sensor().heightMm();
+        var main = subjects.stream().filter(s -> s.inFocus() && s.area() >= 0.02f).findFirst();
+        double[] dist = new double[DOF_GX * DOF_GY];
+        boolean[] onSubject = new boolean[dist.length];
+        boolean dark = (dayTime >= 13000 && dayTime < 23000)
+                || level.getBrightness(net.minecraft.world.level.LightLayer.SKY, BlockPos.containing(frame.eye())) <= 7;
+        int blurredLights = 0;
+        for (int gy = 0; gy < DOF_GY; gy++) {
+            for (int gx = 0; gx < DOF_GX; gx++) {
+                int i = gy * DOF_GX + gx;
+                double x = (gx + 0.5) / DOF_GX * 2 - 1, y = 1 - (gy + 0.5) / DOF_GY * 2;
+                // a cell inside the main subject's box (its depth is the subject's, not the background's)
+                if (main.isPresent()) {
+                    var m = main.get();
+                    double half = Math.sqrt(m.area()); // the box's half-size in frame units, about
+                    onSubject[i] = Math.abs(x - m.x()) < half && Math.abs(y - m.y()) < half;
+                }
+                HitResult hit = level.clip(new ClipContext(frame.eye(), frame.eye().add(frame.ray(x, y).scale(RANGE)),
+                        ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, viewer));
+                if (hit.getType() == HitResult.Type.MISS || !(hit instanceof net.minecraft.world.phys.BlockHitResult bhr)) {
+                    dist[i] = 0;
+                    continue;
+                }
+                double d = hit.getLocation().distanceTo(frame.eye());
+                dist[i] = d;
+                if (dark && !onSubject[i] && Optics.blurCircleMm(focal, n, focus, d) >= Optics.STRONG_BLUR * heightMm) {
+                    BlockPos at = bhr.getBlockPos();
+                    int emitted = level.getBlockState(at).getLightEmission(level, at);
+                    int lit = level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, at.relative(bhr.getDirection()));
+                    if (emitted >= 10 || lit >= 13) blurredLights++;
+                }
+            }
+        }
+        if (main.isPresent() && Optics.blurredBackground(dist, onSubject, focal, n, focus, heightMm) >= 0.4) {
+            flags |= PhotoMeta.Analysis.FLAG_BOKEH;
+        }
+        if (dark && blurredLights >= 2) flags |= PhotoMeta.Analysis.FLAG_NIGHT_BOKEH;
+        // through the water's surface: the middle of the frame meets water before anything solid
+        if (!underwater) {
+            Vec3 far = frame.eye().add(frame.fw().scale(64));
+            HitResult water = level.clip(new ClipContext(frame.eye(), far, ClipContext.Block.COLLIDER, ClipContext.Fluid.WATER, viewer));
+            HitResult solid = level.clip(new ClipContext(frame.eye(), far, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, viewer));
+            if (water.getType() == HitResult.Type.BLOCK && solid.getType() == HitResult.Type.BLOCK
+                    && level.getFluidState(((net.minecraft.world.phys.BlockHitResult) water).getBlockPos()).is(FluidTags.WATER)
+                    && solid.getLocation().distanceTo(frame.eye()) - water.getLocation().distanceTo(frame.eye()) > 0.5) {
+                flags |= PhotoMeta.Analysis.FLAG_THROUGH_WATER;
+            }
+        }
+        return flags;
     }
 
     private static PhotoMeta.Subject subject(ServerLevel level, Entity viewer, Frame frame, Entity e, double[] dof) {

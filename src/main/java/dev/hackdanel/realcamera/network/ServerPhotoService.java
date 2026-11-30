@@ -372,6 +372,13 @@ public final class ServerPhotoService {
                 (bytes, count) -> computer.adjustCard(slot, bytes, count),
                 player.getUUID().equals(meta.authorId()) ? Optional.empty() : Optional.of(player.getUUID()), false));
         dev.hackdanel.realcamera.gameplay.PhotoEvents.count(player, "edits");
+        // a focus stack (issue #23): at least two different frames, all on the computer's cards
+        UUID otherCard = computer.cardIdOrNull(1 - msg.slot());
+        if (msg.stack().size() >= 2 && new java.util.HashSet<>(msg.stack()).size() == msg.stack().size()
+                && msg.stack().stream().allMatch(id -> PhotoStorage.cards(server).contains(cardId, id)
+                || (otherCard != null && PhotoStorage.cards(server).contains(otherCard, id)))) {
+            dev.hackdanel.realcamera.gameplay.PhotoEvents.count(player, "focus_stacks");
+        }
         PacketDistributor.sendToPlayer(player, new Payloads.UploadStatus(msg.requestId(), Payloads.UPLOAD_ACCEPTED,
                 Optional.of(photoId), ""));
     }

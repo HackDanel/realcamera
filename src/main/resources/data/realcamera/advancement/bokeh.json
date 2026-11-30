@@ -1,0 +1,26 @@
+{
+  "display": {
+    "icon": {
+      "id": "minecraft:pink_petals"
+    },
+    "title": {
+      "translate": "advancements.realcamera.bokeh.title"
+    },
+    "description": {
+      "translate": "advancements.realcamera.bokeh.description"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "done": {
+      "trigger": "realcamera:photo_taken",
+      "conditions": {
+        "flag": "bokeh"
+      }
+    }
+  },
+  "parent": "realcamera:three_stars"
+}

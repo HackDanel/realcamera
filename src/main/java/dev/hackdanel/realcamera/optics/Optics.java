@@ -24,6 +24,30 @@ public final class Optics {
         return Math.abs(signedBlurMm(focalMm, fNumber, focusM, objectM));
     }
 
+    /** A background point counts as strongly blurred from a blur circle of this share of the frame height. */
+    public static final double STRONG_BLUR = 0.01;
+
+    /**
+     * Share of the background that is strongly blurred (issue #23: a portrait with a blurred background): of the
+     * cells not on the subject, those whose blur circle is at least {@link #STRONG_BLUR} of the frame height.
+     * Cells with nothing hit (sky, {@code distancesM} &le; 0) count as background that is not blurred: a plain sky
+     * shows no bokeh.
+     *
+     * @param distancesM distance per cell (m), &le; 0 for sky
+     * @param subject    cells on the subject (left out), may be null
+     */
+    public static double blurredBackground(double[] distancesM, boolean[] subject, double focalMm, double fNumber,
+                                           double focusM, double frameHeightMm) {
+        int n = 0, blurred = 0;
+        for (int i = 0; i < distancesM.length; i++) {
+            if (subject != null && subject[i]) continue;
+            n++;
+            double d = distancesM[i];
+            if (d > 0 && blurCircleMm(focalMm, fNumber, focusM, d) >= STRONG_BLUR * frameHeightMm) blurred++;
+        }
+        return n == 0 ? 0 : (double) blurred / n;
+    }
+
     /**
      * Blur circle with a sign: + for objects nearer than the focus distance (their image forms behind the sensor),
      * - for objects beyond it (image in front of the sensor). Axial colour shifts the focus of red and blue by the

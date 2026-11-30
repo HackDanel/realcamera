@@ -87,6 +87,9 @@ public final class DofAutotest {
         p.server.getCommands().performPrefixedCommand(p.createCommandSourceStack().withPermission(4).withSuppressedOutput(), command);
     }
 
+    /** Wear put on the next cameras' lens (issue #20). */
+    private static volatile float lensDamage;
+
     private static ItemStack camera(String lens, double fNumber, float focusM) {
         return camera("sony_a7iv", lens, null, fNumber, focusM);
     }
@@ -97,8 +100,9 @@ public final class DofAutotest {
         var body = regs.lookupOrThrow(RCRegistries.CAMERA_BODY)
                 .getOrThrow(ResourceKey.create(RCRegistries.CAMERA_BODY, RealCamera.id(bodyKey)));
         ItemStack cam = RCStacks.kit(regs, body).orElseThrow();
-        CameraParts parts = cam.get(RCComponents.CAMERA_PARTS.get()).with(CameraParts.SLOT_LENS,
-                RCStacks.lens(ResourceKey.create(RCRegistries.LENS, RealCamera.id(lens))));
+        ItemStack lensStack = RCStacks.lens(ResourceKey.create(RCRegistries.LENS, RealCamera.id(lens)));
+        if (lensDamage > 0) lensStack.set(RCComponents.DAMAGE.get(), lensDamage);
+        CameraParts parts = cam.get(RCComponents.CAMERA_PARTS.get()).with(CameraParts.SLOT_LENS, lensStack);
         if (adapter != null) {
             parts = parts.with(CameraParts.SLOT_ADAPTER,
                     RCStacks.adapter(ResourceKey.create(RCRegistries.MOUNT_ADAPTER, RealCamera.id(adapter))));
@@ -108,6 +112,19 @@ public final class DofAutotest {
                 .withApertureIndex(ExposureScales.nearestAperture(fNumber)).withFocusMode(CameraSettings.FOCUS_MF)
                 .withFocusDistance(focusM));
         return cam;
+    }
+
+    /** Issue #23: whether the server's analysis of the newest photo carries a flag. */
+    private static void analysisFlag(String label, String flag, boolean expected) {
+        step("analysis " + label, () -> server(p -> {
+            var newest = dev.hackdanel.realcamera.photo.PhotoStorage.index(p.server).all().stream()
+                    .map(dev.hackdanel.realcamera.photo.PhotoIndex.Entry::meta)
+                    .max(java.util.Comparator.comparingLong(PhotoMeta::createdMillis));
+            var a = newest.flatMap(PhotoMeta::analysis);
+            boolean has = a.map(x -> x.has(dev.hackdanel.realcamera.gameplay.PhotoConditions.flag(flag))).orElse(false);
+            log((a.isPresent() && has == expected ? "PASS" : "FAIL") + " analysis {}: {} {} (flags {}, subjects {})", label,
+                    flag, has, a.map(PhotoMeta.Analysis::flags).orElse(-1), a.map(PhotoMeta.Analysis::subjects).orElse(List.of()));
+        }), 40);
     }
 
     private static void shoot(String label, String lens, double fNumber, float focusM) {
@@ -296,8 +313,12 @@ public final class DofAutotest {
             cmd(p, String.format("tp @s %d.5 %d %d.5 0 12", o.getX(), o.getY(), o.getZ()));
         }), 80);
         shoot("cow f1.8", "sony_fe_85_f18", 1.8, 6.0f);
+        // focused on the cow's near side (the analysis measures the subject from its nearest face)
+        shoot("cow portrait f1.8", "sony_fe_85_f18", 1.8, 5.65f);
+        analysisFlag("cow portrait f1.8", "bokeh", true);
         shoot("near grass f1.8", "sony_fe_50_f18", 1.8, 2.5f);
         shoot("cow f8", "sony_fe_85_f18", 8, 6.0f);
+        analysisFlag("cow f8", "bokeh", false);
         // an SLR's optical finder: wide open until the depth-of-field preview is held; the depth-of-field scale
         step("give ovf", () -> {
             Minecraft mc = Minecraft.getInstance();
@@ -349,6 +370,11 @@ public final class DofAutotest {
             log("PASS focus shift series");
         }, 40);
         stackSeries();
+        step("stack advancement", () -> server(p -> {
+            var holder = p.server.getAdvancements().get(dev.hackdanel.realcamera.RealCamera.id("focus_stack"));
+            boolean done = holder != null && p.getAdvancements().getOrStartProgress(holder).isDone();
+            log(done ? "PASS advancement: focus stack" : "FAIL no focus stack advancement");
+        }), 20);
         // lens character: Helios swirl and soft background, STF apodisation
         shoot("helios f2", "sony_a7iv", "helios_44_2", "m42_to_e", 2, 6.0f);
         shoot("stf f2.8", "sony_fe_100_stf", 2.8, 6.0f);
@@ -521,6 +547,29 @@ public final class DofAutotest {
             Minecraft.getInstance().options.keyUse.setDown(false);
             log("PASS evf shade");
         }, 20);
+        // issue #23: lanterns far behind a near focus at night, then a pool seen from above
+        step("night scene", () -> server(p -> {
+            cmd(p, "tp @s ~300 ~ ~ 0 0");
+        }), 40);
+        step("night build", () -> server(p -> {
+            cmd(p, "time set 18000");
+            cmd(p, "fill ~-12 ~-1 ~-4 ~12 ~-1 ~32 minecraft:grass_block");
+            cmd(p, "fill ~-12 ~ ~-4 ~12 ~10 ~32 minecraft:air");
+            for (int i = 0; i < 7; i++) {
+                cmd(p, String.format("setblock ~%d ~%d ~%d minecraft:lantern", -9 + i * 3, i % 3, 18 + (i * 5) % 9));
+            }
+            cmd(p, "setblock ~ ~ ~2 minecraft:oak_fence");
+        }), 60);
+        shoot("night lanterns", "sony_fe_85_f18", 1.8, 2.0f);
+        analysisFlag("night lanterns", "night_bokeh", true);
+        step("pool", () -> server(p -> {
+            cmd(p, "time set 6000");
+            cmd(p, "fill ~-3 ~-4 ~2 ~3 ~-4 ~8 minecraft:sand");
+            cmd(p, "fill ~-3 ~-3 ~2 ~3 ~-1 ~8 minecraft:water");
+            cmd(p, "tp @s ~ ~ ~ 0 30");
+        }), 60);
+        shoot("through water", "sony_fe_50_f18", 4, 3.0f);
+        analysisFlag("through water", "through_water", true);
         step("done", () -> {
             log("done, stopping");
             Minecraft.getInstance().stop();
