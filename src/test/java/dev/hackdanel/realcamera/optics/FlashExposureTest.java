@@ -45,6 +45,42 @@ class FlashExposureTest {
         assertEquals(base.at1m() / 2, nd.at1m(), 1e-9, "one stop of filter costs one stop of flash");
     }
 
+    private static FlashExposure.Preflash wall(double d, double refl, int n, int sky) {
+        double[] dist = new double[n + sky], r = new double[n + sky], cos = new double[n + sky], w = new double[n + sky];
+        for (int i = 0; i < n; i++) {
+            dist[i] = d;
+            r[i] = refl;
+            cos[i] = 1;
+            w[i] = 1;
+        }
+        return new FlashExposure.Preflash(dist, r, cos, w);
+    }
+
+    @Test
+    void preflashOfAnAverageWallMatchesTheDistance() {
+        var byDistance = FlashExposure.solve(setup(3, 1 / 125.0, 1 / 200.0, false, 4));
+        var byPreflash = FlashExposure.solve(setup(3, 1 / 125.0, 1 / 200.0, false, 4), wall(3, 1, 10, 0));
+        assertEquals(byDistance.power(), byPreflash.power(), 1e-9);
+    }
+
+    @Test
+    void preflashReadsReflectanceLikeARealMeter() {
+        var white = FlashExposure.solve(setup(3, 1 / 125.0, 1 / 200.0, false, 4), wall(3, 2, 10, 0));
+        var dark = FlashExposure.solve(setup(3, 1 / 125.0, 1 / 200.0, false, 4), wall(3, 0.5, 10, 0));
+        assertEquals(4, dark.power() / white.power(), 1e-9, "a white wall gets two stops less than a dark one");
+    }
+
+    @Test
+    void skyReturnsNothingAndFarBackgroundRaisesThePower() {
+        var sky = FlashExposure.solve(setup(3, 1 / 125.0, 1 / 200.0, false, 4), wall(3, 1, 0, 10));
+        var byDistance = FlashExposure.solve(setup(3, 1 / 125.0, 1 / 200.0, false, 4));
+        assertEquals(byDistance.power(), sky.power(), 1e-9, "only sky: back to the focus distance");
+        double[] dist = {3, 3, 30, 30}, r = {1, 1, 1, 1}, cos = {1, 1, 1, 1}, w = {1, 1, 1, 1};
+        var mixed = FlashExposure.solve(setup(3, 1 / 125.0, 1 / 200.0, false, 4),
+                new FlashExposure.Preflash(dist, r, cos, w));
+        assertTrue(mixed.power() > byDistance.power() * 1.9, "the far half barely returns light: TTL fires more");
+    }
+
     @Test
     void highSpeedSyncCostsLight() {
         assertEquals(1, FlashExposure.hssEfficiency(1 / 250.0, 1 / 250.0, true));

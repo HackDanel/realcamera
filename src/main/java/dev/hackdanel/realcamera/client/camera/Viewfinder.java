@@ -711,6 +711,9 @@ public final class Viewfinder {
      * in manual mode, and a reflected-light meter's bias (snow, coal) never showed in an auto mode.
      */
     private static double developEv = 12, developGameLight = 1, developAlbedo = -1;
+    /** The last metering pattern as the flash's pre-flash reads it (TTL), or null before the first reading. */
+    @javax.annotation.Nullable
+    private static FlashExposure.Preflash preflash;
     private static float[] developSurface = new float[54];
 
     /** Columns of the live light map of an electronic finder ({@link #shadeMap()}). */
@@ -902,6 +905,9 @@ public final class Viewfinder {
         double devSum = 0, devLight = 0, devAlbedo = 0;
         int devN = 0;
         float[] devSurface = new float[gx * gy];
+        double[] preDist = new double[gx * gy], preRefl = new double[gx * gy], preCos = new double[gx * gy],
+                preW = new double[gx * gy];
+        Vec3 eye = mc.gameRenderer.getMainCamera().getPosition(), forward = rays.direction(0, 0).normalize();
         double skyGame = SceneMeter.gameLight(mc.level, BlockPos.containing(mc.gameRenderer.getMainCamera().getPosition()).atY(
                 mc.level.getMaxBuildHeight()));
         AfPoints.Point selected = settings.afArea() == CameraSettings.AF_POINT ? selectedAfPoint() : null;
@@ -935,6 +941,18 @@ public final class Viewfinder {
                 }
                 if (w <= 0) continue;
                 if (!miss) {
+                    // the pre-flash: what this cell would send back of the flash (sky cells send nothing back)
+                    int c = y * gx + x;
+                    preDist[c] = hit.getLocation().distanceTo(eye);
+                    double facing = 1;
+                    if (hit instanceof net.minecraft.world.phys.BlockHitResult bhr) {
+                        var n = bhr.getDirection().getNormal();
+                        Vec3 d = dir.normalize();
+                        facing = Math.max(0.05, -(d.x * n.getX() + d.y * n.getY() + d.z * n.getZ()));
+                    }
+                    preRefl[c] = Math.pow(2, refl) * facing; // a surface at a slant sends less of the flash back
+                    preCos[c] = dir.normalize().dot(forward);
+                    preW[c] = w;
                     albedoSum += Math.log(0.3 * Math.pow(2, refl)) * w;
                     albedoW += w;
                     surface[y * gx + x] = (float) w;
@@ -973,6 +991,7 @@ public final class Viewfinder {
         developGameLight = devN > 0 ? Math.exp(devLight / devN) : meteredGameLight;
         developAlbedo = devN > 0 ? Math.exp(devAlbedo / devN) : -1;
         developSurface = devSurface;
+        preflash = new FlashExposure.Preflash(preDist, preRefl, preCos, preW);
     }
 
     // ------------------------------------------------------------------ focus
@@ -1488,7 +1507,8 @@ public final class Viewfinder {
             boolean hss = !parts.flash().isEmpty() && dev.hackdanel.realcamera.camera.Specs.flash(regs, parts.flash())
                     .map(f -> f.hss()).orElse(false);
             var flash = FlashExposure.solve(new FlashExposure.Setup(gn, exposure.iso(), exposure.fNumber(),
-                    focusDistance, seconds, flashSyncS(), hss, lightLossEv(), settings.flashComp() / 3.0, meteredEv));
+                    focusDistance, seconds, flashSyncS(), hss, lightLossEv(), settings.flashComp() / 3.0, meteredEv),
+                    preflash);
             flashAt1m = flash.at1m();
             flashTop = flash.top();
             emittedGn = (float) flash.emittedGn();

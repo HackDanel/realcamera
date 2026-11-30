@@ -44,12 +44,43 @@ public final class FlashExposure {
         public static final Result NONE = new Result(0, 0, 0, 1);
     }
 
-    /** TTL: the pre-flash is metered through the lens and the power raised until the subject is exposed right. */
+    /**
+     * What the pre-flash sees, per metering cell: distance to the surface, its reflectance relative to an average scene
+     * (1 = average, snow more, coal less; times the cosine of the light on a slanted surface), the cosine of its direction to the lens axis, and the metering weight (0 for
+     * cells that see only sky: they return nothing).
+     */
+    public record Preflash(double[] distM, double[] reflectance, double[] cosAxis, double[] weight) {
+        /** Light the cells reflect back at full power, averaged with the weights (at 1 m: 1); NaN if no cell counts. */
+        double returned() {
+            double sum = 0, ws = 0;
+            for (int i = 0; i < weight.length; i++) {
+                if (weight[i] <= 0) continue;
+                double d = Math.max(0.5, distM[i]);
+                sum += weight[i] * reflectance[i] * cone(cosAxis[i]) / (d * d);
+                ws += weight[i];
+            }
+            return ws > 0 ? sum / ws : Double.NaN;
+        }
+    }
+
+    /** TTL by the focus distance alone (no pre-flash reading). */
     public static Result solve(Setup s) {
+        return solve(s, null);
+    }
+
+    /**
+     * TTL: the pre-flash is metered through the lens and the power raised until the metered area reflects as much as
+     * a correct exposure would (a reflected reading: a white wall comes out grey, as with a real camera). Without a
+     * pre-flash reading the subject at the focus distance is exposed right.
+     */
+    public static Result solve(Setup s, Preflash pre) {
         double gnIso = s.gn() * Math.sqrt(s.iso() / 100);
-        double d = Math.max(0.5, s.subjectM());
         double efficiency = Math.pow(2, -s.lightLossEv()) * hssEfficiency(s.seconds(), s.syncS(), s.hss());
-        double full = Math.pow(gnIso / (s.fNumber() * d), 2) * efficiency; // at the subject at full power
+        double atOneM = Math.pow(gnIso / s.fNumber(), 2) * efficiency;
+        double returned = pre == null ? Double.NaN : pre.returned();
+        double d = Math.max(0.5, s.subjectM());
+        // at the subject (or over the metered area) at full power
+        double full = Double.isNaN(returned) ? atOneM / (d * d) : atOneM * returned;
         double target = Math.pow(2, s.compEv()) * fillShare(s.meteredEv());
         double power = Math.max(MIN_POWER, Math.min(1, target / full));
         double at1m = power * Math.pow(gnIso / s.fNumber(), 2) * efficiency;
