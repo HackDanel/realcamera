@@ -88,6 +88,49 @@ public final class DofAutotest {
     }
 
     private static volatile BlockPos nightBase;
+    private static volatile String blurCompare;
+
+    /** One synthetic frame developed with the GPU layers and with Java's, off the render thread (the GPU steps run on it). */
+    private static void compareBlurPaths() {
+        Thread t = new Thread(() -> {
+            int w = 960, h = 640;
+            float[] img = new float[w * h * 3], depth = new float[w * h];
+            java.util.SplittableRandom r = new java.util.SplittableRandom(3);
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    int i = y * w + x;
+                    float v = 0.1f + 0.3f * (((x / 24) + (y / 24)) & 1) + 0.05f * (float) r.nextDouble();
+                    img[i * 3] = v;
+                    img[i * 3 + 1] = v * 0.9f;
+                    img[i * 3 + 2] = v * 0.8f;
+                    depth[i] = x > w / 3 && x < 2 * w / 3 && y > h / 3 ? 3f : y < h / 4 ? 1.2f : 30f;
+                }
+            }
+            for (int k = 0; k < 60; k++) {
+                int i = (r.nextInt(h) * w + r.nextInt(w)) * 3;
+                img[i] = img[i + 1] = img[i + 2] = 20; // small bright lights
+            }
+            var p = dev.hackdanel.realcamera.processing.ImageParams.neutral().withFocus(85, 1.8, 3);
+            dev.hackdanel.realcamera.processing.GpuBlur.configure(dev.hackdanel.realcamera.processing.GpuBlur.Mode.GPU, null, null);
+            float[] gpu = dev.hackdanel.realcamera.processing.ImagePipeline.developLinear(img.clone(), depth.clone(), null, w, h, p);
+            boolean onGpu = dev.hackdanel.realcamera.processing.GpuBlur.lastOnGpu();
+            dev.hackdanel.realcamera.processing.GpuBlur.configure(dev.hackdanel.realcamera.processing.GpuBlur.Mode.CPU, null, null);
+            float[] cpu = dev.hackdanel.realcamera.processing.ImagePipeline.developLinear(img.clone(), depth.clone(), null, w, h, p);
+            dev.hackdanel.realcamera.config.ClientConfig.applyBlurDevice();
+            double sum = 0, max = 0;
+            for (int i = 0; i < gpu.length; i++) {
+                double d = Math.abs(Math.min(1, gpu[i]) - Math.min(1, cpu[i]));
+                sum += d;
+                max = Math.max(max, d);
+            }
+            double mean = sum / gpu.length;
+            blurCompare = !onGpu ? "INFO gpu vs cpu: the graphics card path did not run here"
+                    : (mean < 0.01 ? "PASS" : "FAIL") + String.format(java.util.Locale.ROOT,
+                    " gpu vs cpu depth of field: mean difference %.2e, max %.2e", mean, max);
+        }, "autotest blur compare");
+        t.setDaemon(true);
+        t.start();
+    }
 
     /** Wear put on the next cameras' lens (issue #20), and their exposure compensation (thirds). */
     private static volatile float lensDamage;
@@ -384,6 +427,10 @@ public final class DofAutotest {
             boolean done = holder != null && p.getAdvancements().getOrStartProgress(holder).isDone();
             log(done ? "PASS advancement: focus stack" : "FAIL no focus stack advancement");
         }), 20);
+        // plan M4: the depth of field on the graphics card and in Java give the same picture
+        step("gpu vs cpu", DofAutotest::compareBlurPaths, 5);
+        until("gpu vs cpu done", () -> blurCompare != null, 1200);
+        step("gpu vs cpu result", () -> log(blurCompare), 2);
         // issue #24: a three-frame exposure bracket two stops apart, merged on the computer
         step("give aeb", () -> {
             Minecraft mc = Minecraft.getInstance();

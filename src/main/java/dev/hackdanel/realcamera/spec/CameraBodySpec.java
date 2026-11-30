@@ -94,7 +94,7 @@ public record CameraBodySpec(
         Shutter sh = shutter;
         if (sh.hasMechanical() && sh.fullMech()) out.add(0);
         if (sh.hasMechanical() && sh.efcs() && !sh.leaf()) out.add(1);
-        boolean electronic = !isFilm() && !"dslr".equals(info.type()) && sh.elecMin() > 0;
+        boolean electronic = !isFilm() && info.type() != BodyType.DSLR && sh.elecMin() > 0;
         if (electronic || out.isEmpty()) out.add(2);
         return out;
     }
@@ -125,13 +125,13 @@ public record CameraBodySpec(
     }
 
     /** Identity: brand, EXIF Make/Model written into exported JPEGs, tier and body type. */
-    public record Info(String brand, String exifMake, String exifModel, String tier, String type) {
+    public record Info(String brand, String exifMake, String exifModel, String tier, BodyType type) {
         public static final Codec<Info> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.STRING.fieldOf("brand").forGetter(Info::brand),
                 Codec.STRING.fieldOf("exif_make").forGetter(Info::exifMake),
                 Codec.STRING.fieldOf("exif_model").forGetter(Info::exifModel),
                 Codec.STRING.fieldOf("tier").forGetter(Info::tier),
-                Codec.STRING.fieldOf("type").forGetter(Info::type)
+                BodyType.CODEC.fieldOf("type").forGetter(Info::type)
         ).apply(i, Info::new));
     }
 

@@ -158,6 +158,13 @@ public final class GpuBlur {
         cpuCost = Double.NaN;
     }
 
+    private static volatile boolean lastOnGpu;
+
+    /** Whether the last job's layers came from the graphics card (autotest: the two paths compared). */
+    public static boolean lastOnGpu() {
+        return lastOnGpu;
+    }
+
     /** The path AUTO settled on (true: the card), null while still measuring. */
     public static Boolean decided() {
         return decided;
@@ -170,6 +177,7 @@ public final class GpuBlur {
      * series or a focus stack is never developed half on one path and half on the other.
      */
     static Result tryLayers(Job job) {
+        lastOnGpu = false;
         Backend b = backend;
         if (b == null || Boolean.getBoolean("realcamera.cpuDevelop") || mode == Mode.CPU) return null;
         if (mode == Mode.AUTO) {
@@ -186,6 +194,7 @@ public final class GpuBlur {
                 return null;
             }
             gpuCost = learn(gpuCost, (System.nanoTime() - t0) / 1e6 / units(job));
+            lastOnGpu = true;
             return r;
         } catch (RuntimeException e) {
             return null;

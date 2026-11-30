@@ -26,12 +26,12 @@ public record LensSpec(
         boolean tcCompatible,
         ResourceLocation model
 ) {
-    public record Af(String motor, float speed) {
+    public record Af(AfMotor motor, float speed) {
         public static final Codec<Af> CODEC = RecordCodecBuilder.create(i -> i.group(
-                Codec.STRING.optionalFieldOf("motor", "fast").forGetter(Af::motor),
+                AfMotor.CODEC.optionalFieldOf("motor", AfMotor.FAST).forGetter(Af::motor),
                 Codec.FLOAT.optionalFieldOf("speed", 1f).forGetter(Af::speed)
         ).apply(i, Af::new));
-        public static final Af DEFAULT = new Af("fast", 1f);
+        public static final Af DEFAULT = new Af(AfMotor.FAST, 1f);
     }
 
     /**

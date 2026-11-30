@@ -211,7 +211,7 @@ public record OpticalChain(CameraBodySpec body, LensSpec lens, @Nullable Adapter
     }
 
     public boolean afAvailable() {
-        return (adapter == null || adapter.allowsAf()) && !"none".equals(lens.af().motor()) && body.af().speed() > 0
+        return (adapter == null || adapter.allowsAf()) && lens.af().motor() != dev.hackdanel.realcamera.spec.AfMotor.NONE && body.af().speed() > 0
                 && phaseAfReaches();
     }
 
@@ -220,7 +220,7 @@ public record OpticalChain(CameraBodySpec body, LensSpec lens, @Nullable Adapter
      * (a slow zoom with a 2x teleconverter goes manual). Mirrorless bodies focus on the sensor at any aperture.
      */
     public boolean phaseAfReaches() {
-        if (!"dslr".equals(body.info().type())) return true;
+        if (body.info().type() != dev.hackdanel.realcamera.spec.BodyType.DSLR) return true;
         float limit = "entry".equals(body.info().tier()) ? 5.6f : 8f;
         return lens.maxApertureAt(lens.focalMax()) * tcFactor() <= limit * 1.06f;
     }
