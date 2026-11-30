@@ -1,21 +1,34 @@
 package dev.hackdanel.realcamera.client.dev;
 
 import dev.hackdanel.realcamera.RealCamera;
+import dev.hackdanel.realcamera.block.DisplayBlock;
+import dev.hackdanel.realcamera.blockentity.ComputerBlockEntity;
+import dev.hackdanel.realcamera.camera.CameraHelper;
 import dev.hackdanel.realcamera.client.camera.Viewfinder;
 import dev.hackdanel.realcamera.client.capture.PhotoCapture;
+import dev.hackdanel.realcamera.client.editor.StackJob;
+import dev.hackdanel.realcamera.client.photo.CardListings;
+import dev.hackdanel.realcamera.client.screen.ComputerScreen;
 import dev.hackdanel.realcamera.component.CameraParts;
 import dev.hackdanel.realcamera.component.CameraSettings;
 import dev.hackdanel.realcamera.item.RCStacks;
 import dev.hackdanel.realcamera.optics.ExposureScales;
+import dev.hackdanel.realcamera.photo.PhotoMeta;
+import dev.hackdanel.realcamera.registry.RCBlocks;
 import dev.hackdanel.realcamera.registry.RCComponents;
+import dev.hackdanel.realcamera.registry.RCItems;
 import dev.hackdanel.realcamera.registry.RCRegistries;
 import java.util.ArrayDeque;
+import java.util.Comparator;
 import java.util.Deque;
+import java.util.List;
+import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -28,6 +41,8 @@ import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -158,6 +173,73 @@ public final class DofAutotest {
         step("after " + label, () -> {}, 20);
     }
 
+    /** Merge the focus shift series on a computer ({@link StackJob}, the path behind its "Stack" button). */
+    private static void stackSeries() {
+        step("computer", () -> server(p -> {
+            computer = p.blockPosition().offset(2, 0, 1);
+            p.serverLevel().setBlockAndUpdate(computer, RCBlocks.COMPUTER.get().defaultBlockState()
+                    .setValue(DisplayBlock.FACING, Direction.WEST));
+            var be = (ComputerBlockEntity) p.serverLevel().getBlockEntity(computer);
+            ItemStack card = CameraHelper.parts(p.getInventory().getItem(0)).card().copy();
+            card.get(RCComponents.CARD.get()).id().ifPresent(id -> stackCard = id);
+            be.items().setStackInSlot(ComputerBlockEntity.SLOT_CARD_A, card);
+            // the camera's card may need a reader the computer has not got built in
+            be.items().setStackInSlot(ComputerBlockEntity.SLOT_READER, new ItemStack(RCItems.CFEXPRESS_READER.get()));
+        }), 20);
+        step("open computer", () -> {
+            Minecraft mc = Minecraft.getInstance();
+            mc.player.getInventory().selected = 1;
+            mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND,
+                    new BlockHitResult(Vec3.atCenterOf(computer), Direction.WEST, computer, false));
+        }, 10);
+        until("computer screen", () -> Minecraft.getInstance().screen instanceof ComputerScreen, 60);
+        step("list card", () -> CardListings.refresh(stackCard), 20);
+        until("series listed", () -> listing().size() >= 5, 200);
+        step("stack", () -> {
+            List<PhotoMeta> all = listing();
+            // the series is the last five shots on the card
+            List<PhotoMeta> series = all.stream().sorted(Comparator.comparingLong(PhotoMeta::createdMillis))
+                    .skip(Math.max(0, all.size() - 5)).toList();
+            stackBefore = all.size();
+            stackSources = series.stream().map(PhotoMeta::id).toList();
+            StackJob.start(series, computer, 0, key -> {
+                stackStatus = key;
+                log("stack status {}", key);
+                if ("gui.realcamera.computer.stacked".equals(key)) CardListings.refresh(stackCard);
+            });
+        }, 5);
+        until("stacked photo on the card", () -> listing().size() > stackBefore, 2400);
+        step("stack check", () -> {
+            var merged = listing().stream()
+                    .filter(m -> m.editedFrom().filter(stackSources::contains).isPresent()).findFirst();
+            boolean ok = listing().size() == stackBefore + 1 && merged.isPresent()
+                    && "gui.realcamera.computer.stacked".equals(stackStatus);
+            log(ok ? "PASS focus stack: new photo {} on the card" : "FAIL focus stack: {} ({} -> {} photos)",
+                    ok ? merged.get().id() : stackStatus, stackBefore, listing().size());
+        }, 5);
+        step("close computer", () -> {
+            Minecraft mc = Minecraft.getInstance();
+            mc.screen.onClose();
+            mc.player.getInventory().selected = 0;
+        }, 10);
+        step("remove computer", () -> server(p -> {
+            var be = (ComputerBlockEntity) p.serverLevel().getBlockEntity(computer);
+            for (int i = 0; i < be.items().getSlots(); i++) be.items().setStackInSlot(i, ItemStack.EMPTY);
+            p.serverLevel().removeBlock(computer, false);
+        }), 10);
+    }
+
+    private static List<PhotoMeta> listing() {
+        List<PhotoMeta> l = stackCard == null ? null : CardListings.get(stackCard);
+        return l == null ? List.of() : l;
+    }
+
+    private static volatile BlockPos computer;
+    private static volatile UUID stackCard;
+    private static int stackBefore;
+    private static List<UUID> stackSources = List.of();
+    private static String stackStatus;
+
     private static void script() {
         step("scene", () -> server(p -> {
             BlockPos o = p.blockPosition();
@@ -229,6 +311,7 @@ public final class DofAutotest {
             mc.player.xRotO = 12;
             log("PASS focus shift series");
         }, 40);
+        stackSeries();
         // lens character: Helios swirl and soft background, STF apodisation
         shoot("helios f2", "sony_a7iv", "helios_44_2", "m42_to_e", 2, 6.0f);
         shoot("stf f2.8", "sony_fe_100_stf", 2.8, 6.0f);
