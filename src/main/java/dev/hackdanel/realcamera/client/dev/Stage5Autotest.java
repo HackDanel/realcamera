@@ -364,7 +364,21 @@ public final class Stage5Autotest {
         check("still 3 frames on the film", () -> listing(rollId).size() == 3, 60);
         step("close", () -> Minecraft.getInstance().player.closeContainer(), 10);
 
-        // 5) Leica M6 + Tri-X: back opened in daylight without rewinding -> light leak
+        // 5) Leica M6 + Tri-X: a changing bag allows daylight unloading, otherwise the back leaks
+        give(0, () -> cameraWithFilm("leica_m6", "kodak_tri_x_400"));
+        shootFrames(2);
+        step("open back in changing bag", () -> server(p -> {
+            ItemStack cam = p.getInventory().getItem(0);
+            ItemStack r = CameraHelper.parts(cam).card().copy();
+            p.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(RCItems.CHANGING_BAG.get()));
+            p.setItemInHand(InteractionHand.OFF_HAND, cam);
+            dev.hackdanel.realcamera.menu.CameraPartsMenu.openBack(p, r);
+            var fr = r.get(RCComponents.FILM.get());
+            log(!fr.fogged() && fr.state() == dev.hackdanel.realcamera.component.FilmRoll.EXPOSED
+                    ? "PASS changing bag allows unloading in daylight" : "FAIL bag roll {}", fr);
+            p.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+            p.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+        }), 10);
         give(0, () -> cameraWithFilm("leica_m6", "kodak_tri_x_400"));
         shootFrames(2);
         step("open back", () -> server(p -> {
