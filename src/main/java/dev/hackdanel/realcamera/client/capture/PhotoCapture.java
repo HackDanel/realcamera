@@ -1054,6 +1054,27 @@ public final class PhotoCapture {
      * @param sceneK     colour temperature of the metered light
      * @param w          frame width in pixels (lateral colour and shift scale with it)
      */
+    /**
+     * Where the dust specks of a worn lens lie (issue #20): lens items carry no serial number, so the pattern follows
+     * the lens model and how worn it is, the same in every frame and in the viewfinder.
+     */
+    public static int lensDustSeed(OpticalChain chain, double wear) {
+        var l = chain.lens();
+        return (l.exifLensModel().hashCode() * 31 + (int) Math.round(wear * 20)) & 0xFFFFFF;
+    }
+
+    /**
+     * Where the lens really focuses when the picture is taken: a body that focuses wide open (optical finder,
+     * rangefinder) sees the best focus of a lens with spherical aberration move back on stopping down (issue #21).
+     */
+    static float focusedAt(OpticalChain chain, float focal, float focusDistance, double fNumber) {
+        String finder = chain.body().viewfinder();
+        if (!"ovf".equals(finder) && !"rangefinder".equals(finder)) return focusDistance;
+        double shift = Optics.stopDownFocusShiftMm(chain.lens().optics().character().spherical(), focal,
+                chain.maxApertureAt(focal), fNumber);
+        return shift == 0 ? focusDistance : (float) Optics.curvedFocusM(focal, focusDistance, shift);
+    }
+
     public static ImageParams digitalParams(OpticalChain chain, CameraSettings settings, Exposure.Result exposure, float focal,
                                             float focusDistance, double exposureEv, double sceneK, ImageParams.Extras extras,
                                             @javax.annotation.Nullable ColorProfileSpec profile, int w, int h) {
@@ -1082,7 +1103,8 @@ public final class PhotoCapture {
                 optics.rounded(), optics.flare());
         var ch = optics.character();
         lens = lens.withBokeh(ImageParams.bokeh(optics.bokeh())).withLoca(chain.locaMm(focal))
-                .withCharacter(new ImageParams.Character(ch.spherical(), ch.apodization(), ch.obstruction(), ch.soft()));
+                .withCharacter(new ImageParams.Character(ch.spherical(), ch.apodization(), ch.obstruction(), ch.soft(),
+                        extras.decenter(), lensDustSeed(chain, extras.decenter())));
         int projection = chain.projection();
         if (projection != Optics.PROJ_RECTILINEAR) {
             double halfDiag = Math.hypot(sensor.widthMm(), sensor.heightMm()) / 2;
@@ -1095,8 +1117,8 @@ public final class PhotoCapture {
         return new ImageParams(
                 new ImageParams.Sensor(exposureEv, isoGain, sensor.noiseLuma(), sensor.noiseChroma(),
                         (double) w * h / (sensor.megapixels() * 1e6), sensor.dynamicRangeEv(), areaFactor, belowBase),
-                new ImageParams.Focus(focal, exposure.fNumber(), focusDistance, sensor.widthMm(),
-                        chain.tiltDeg(settings), ch.fieldCurvature() * q * q), // a smaller sensor sees less of the curve
+                new ImageParams.Focus(focal, exposure.fNumber(), focusedAt(chain, focal, focusDistance, exposure.fNumber()),
+                        sensor.widthMm(), chain.tiltDeg(settings), ch.fieldCurvature() * q * q), // a smaller sensor sees less of the curve
                 lens, ImageParams.STILL, ImageParams.NO_SUN,
                 new ImageParams.Colour(wb[0], wb[1], wb[2],
                         profile == null ? 1 : profile.contrast(), profile == null ? 1 : profile.saturation(),

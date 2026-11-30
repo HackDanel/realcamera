@@ -123,6 +123,13 @@ public final class Viewfinder {
         return settings;
     }
 
+    /** Wear of the mounted lens (0..1): decentring and dust in the discs. */
+    public static double lensWear() {
+        var cam = camera();
+        return cam == null || cam.isEmpty() ? 0
+                : CameraHelper.parts(cam).lens().getOrDefault(dev.hackdanel.realcamera.registry.RCComponents.DAMAGE.get(), 0f);
+    }
+
     public static OpticalChain chain() {
         return chain;
     }

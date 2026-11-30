@@ -256,6 +256,7 @@ public final class DofPreview {
         float halfDiag = (float) (Math.hypot(fw, fh) / 2 / h);
         blur.safeGetUniform("Bokeh").set(bokeh[0], bokeh[1], bokeh[2], halfDiag);
         blur.safeGetUniform("Character").set(bokeh[3], bokeh[4], bokeh[5], bokeh[6]);
+        blur.safeGetUniform("Dust").set(bokeh[7], bokeh[8], 0f, 0f);
         draw(blur, halfBlurred);
 
         composite.setSampler("DiffuseSampler", main.getColorTextureId());
@@ -266,6 +267,7 @@ public final class DofPreview {
         composite.safeGetUniform("Scale").set((float) scale);
         composite.safeGetUniform("Bokeh").set(bokeh[0], bokeh[1], bokeh[2], halfDiag);
         composite.safeGetUniform("Character").set(bokeh[3], bokeh[4], bokeh[5], bokeh[6]);
+        composite.safeGetUniform("Dust").set(bokeh[7], bokeh[8], 0f, 0f);
         draw(composite, full);
 
         main.bindWrite(true);
@@ -273,11 +275,13 @@ public final class DofPreview {
     }
 
     /**
-     * Blades, round (1/0), style, spherical aberration, apodisation and obstruction of the lens's discs, as
+     * Blades, round (1/0), style, spherical aberration, apodisation, obstruction, barrel clipping, lens wear and its
+     * dust seed of the lens's discs, as
      * {@code BokehKernel.Shape.of} sees them for the photo.
      */
     private static float[] bokehShape() {
         var optics = Viewfinder.chain().lens().optics();
+        double dust = Viewfinder.lensWear(); // issue #20: specks inside the discs, as in the photo
         var ch = optics.character();
         float focal = Viewfinder.focal();
         double stopsDown = Math.max(0, Math.log(Viewfinder.viewAperture() / Viewfinder.chain().maxApertureAt(focal)) / Math.log(2));
@@ -285,7 +289,8 @@ public final class DofPreview {
         return new float[]{Math.max(5, optics.blades()), round ? 1 : 0, ImageParams.bokeh(optics.bokeh()),
                 (float) (ch.spherical() * Math.max(0, 1 - stopsDown / 2)),
                 (float) (ch.apodization() * Math.max(0.4, 1 - stopsDown / 3)), ch.obstruction(),
-                (float) Math.max(0, 1 - stopsDown / 2)};
+                (float) Math.max(0, 1 - stopsDown / 2), (float) dust, (float) (dust > 0
+                ? dev.hackdanel.realcamera.client.capture.PhotoCapture.lensDustSeed(Viewfinder.chain(), dust) : 0)};
     }
 
     private static void prepareState() {

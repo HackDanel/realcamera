@@ -4,6 +4,7 @@
 uniform vec4 Bokeh;      // blades, round (1) or polygon (0), style (BOKEH_*), photo frame half-diagonal / screen height
 uniform vec4 Character;  // spherical aberration (faded by stopping down), apodisation, mirror obstruction,
                          // barrel clipping (1 wide open .. 0 two stops down)
+uniform vec4 Dust;       // lens wear 0..1 (specks inside the discs, stronger onion rings), dust seed (BokehKernel.dust)
 
 // distance to the disc edge in direction theta, for a disc of radius 1
 float rcEdgeFactor(float theta) {
@@ -43,9 +44,38 @@ float rcProfile(float e, bool near) {
     if (e < Character.z) return 0.0;                                                          // mirror lens
     float v = 0.8 + 0.4 * e;
     if (Bokeh.z > 2.5) v = 0.3 + 2.6 * pow(e, 7.0);                                           // bubble
-    else if (Bokeh.z > 0.5 && Bokeh.z < 1.5) v = (0.8 + 0.4 * e) * (1.0 + 0.3 * sin(e * 22.0)); // busy
+    else if (Bokeh.z > 0.5 && Bokeh.z < 1.5) v = (0.8 + 0.4 * e) * (1.0 + 0.3 * (1.0 + Dust.x) * sin(e * 22.0)); // busy
     float k = (near ? -1.0 : 1.0) * Character.x * 0.7;
     v *= max(0.05, 1.0 + k * (0.6 - 1.2 * e));
     v = mix(v, 1.0, Character.y) * ((1.0 - Character.y) + Character.y * exp(-2.5 * e * e));
+    return v;
+}
+
+// PCG hash, the same 32-bit arithmetic as BokehKernel.pcg
+uint rcPcg(uint v) {
+    uint state = v * 747796405u + 2891336453u;
+    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+float rcUnit(int i) {
+    return float(rcPcg(uint(int(Dust.y)) * 31u + uint(i)) >> 8u) / 16777216.0;
+}
+
+// Dust on a worn lens's glass (BokehKernel.dust): how much of the light at p (aperture coordinates -1..1, y down,
+// turned for a point in front of the focus plane) gets through.
+float rcDust(vec2 p) {
+    if (Dust.x < 0.05) return 1.0;
+    int n = 2 + int(floor(Dust.x * 10.0 + 0.5));
+    float depthK = min(1.0, Dust.x * 1.5);
+    float v = 1.0;
+    for (int i = 0; i < n; i++) {
+        float a = rcUnit(i * 4) * 6.28318531, rad = 0.8 * sqrt(rcUnit(i * 4 + 1));
+        vec2 c = rad * vec2(cos(a), sin(a));
+        float size = 0.05 + 0.07 * rcUnit(i * 4 + 2);
+        float depth = (0.35 + 0.5 * rcUnit(i * 4 + 3)) * depthK;
+        vec2 d = p - c;
+        v *= 1.0 - depth * exp(-dot(d, d) / (size * size));
+    }
     return v;
 }

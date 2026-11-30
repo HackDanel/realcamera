@@ -62,7 +62,7 @@ final class LensBlur {
         // the layers on the graphics card when the client offers it (same work, much faster), else here
         GpuBlur.Job job = new GpuBlur.Job(img, signed, w, h, levels, farUsed, nearUsed,
                 shape.blades(), shape.round(), shape.style(), shape.stopsDown(), shape.spherical(), shape.apodization(),
-                shape.obstruction());
+                shape.obstruction(), shape.dust(), shape.dustSeed());
         GpuBlur.Result gpu = GpuBlur.tryLayers(job);
         long cpuStart, cpuNanos = 0;
 

@@ -429,6 +429,10 @@ public final class DofAutotest {
         shoot("night cow f1.8", "sony_fe_85_f18", 1.8, 6.0f);
         shoot("night f5.6", "sony_fe_85_f18", 5.6, 6.0f);
         shoot("night helios f2", "sony_a7iv", "helios_44_2", "m42_to_e", 2, 6.0f);
+        // issue #20: the same lens worn: dust specks inside the discs
+        step("worn lens", () -> lensDamage = 0.9f, 1);
+        shoot("night worn helios f2", "sony_a7iv", "helios_44_2", "m42_to_e", 2, 6.0f);
+        step("clean lens", () -> lensDamage = 0, 1);
         shoot("night stf f2.8", "sony_fe_100_stf", 2.8, 6.0f);
         step("mirror view", () -> {
             var pl = Minecraft.getInstance().player;

@@ -52,7 +52,8 @@ void main() {
             float rr = radius;
             float cat = rcVignetteShape(tc * InSize, InSize, -dir * radius, sSize, rr, edge);
             float m = smoothstep(rr - 0.5, rr + 0.5, edge) * cat;
-            float wt = m * rcProfile(clamp(rr / max(edge, 0.5), 0.0, 1.0), sSigned < 0.0);
+            float wt = m * rcProfile(clamp(rr / max(edge, 0.5), 0.0, 1.0), sSigned < 0.0)
+                * rcDust(vec2(-dir.x, dir.y) * radius * (sSigned < 0.0 ? -1.0 : 1.0) / max(sSize, 0.5)); // y down, as the photo
             colour += texture(DiffuseSampler, tc).rgb * wt + (colour / total) * (1.0 - m);
             total += wt + (1.0 - m);
             radius += stride / radius;

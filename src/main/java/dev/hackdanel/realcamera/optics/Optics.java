@@ -67,6 +67,19 @@ public final class Optics {
     }
 
     /**
+     * Focus shift on stopping down (issue #21): a lens with under-corrected spherical aberration ({@code spherical}
+     * &gt; 0, most fast vintage designs) focused wide open has its best focus move back, away from the camera, as the
+     * aperture closes and the marginal rays are cut off. Image-side shift in mm for {@link #curvedFocusM} (negative:
+     * the focus moves further away): about 0.1 mm at full strength for a 50 mm lens, growing as 1 - N_open / N.
+     * Only for cameras that focus wide open (an optical finder or a rangefinder); a mirrorless body focuses at the
+     * working aperture and sees no shift.
+     */
+    public static double stopDownFocusShiftMm(double spherical, double focalMm, double nOpen, double n) {
+        if (spherical <= 0 || n <= nOpen * 1.01) return 0;
+        return -0.1 * Math.min(1, spherical) * (focalMm / 50) * (1 - nOpen / n);
+    }
+
+    /**
      * Focus distance (m, from the sensor) a lens focused at {@code focusM} has where the plane of best focus lies
      * {@code imageShiftMm} further from the lens (+): field curvature brings the frame edges' focus closer. Shifts
      * that would focus beyond infinity are clamped to infinity (1e6 m).

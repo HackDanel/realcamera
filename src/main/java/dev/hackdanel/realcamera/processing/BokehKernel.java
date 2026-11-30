@@ -17,11 +17,18 @@ final class BokehKernel {
      *                   bright-rimmed ones in front of it)
      * @param apodization 0..1: discs fade softly to their edge
      * @param obstruction 0..0.6: dark centre of a mirror lens's discs, fraction of the radius
+     * @param dust       0..1 lens wear: dark specks inside the discs, stronger onion rings ({@link #dust})
+     * @param dustSeed   where the specks lie
      */
     record Shape(int blades, boolean round, int style, double stopsDown, double spherical, double apodization,
-                 double obstruction) {
+                 double obstruction, double dust, int dustSeed) {
         Shape(int blades, boolean round, int style, double stopsDown) {
             this(blades, round, style, stopsDown, 0, 0, 0);
+        }
+
+        Shape(int blades, boolean round, int style, double stopsDown, double spherical, double apodization,
+              double obstruction) {
+            this(blades, round, style, stopsDown, spherical, apodization, obstruction, 0, 0);
         }
 
         static Shape of(ImageParams p) {
@@ -32,7 +39,7 @@ final class BokehKernel {
             ImageParams.Character c = l.character();
             return new Shape(Math.max(5, l.blades()), l.rounded() || down < 0.17, l.bokeh(), down,
                     c.spherical() * Math.max(0, 1 - down / 2), c.apodization() * Math.max(0.4, 1 - down / 3),
-                    c.obstruction());
+                    c.obstruction(), c.dust(), c.dustSeed());
         }
     }
 
@@ -53,7 +60,7 @@ final class BokehKernel {
             // soap bubble: a bright thin outline with a dim centre
             case ImageParams.BOKEH_BUBBLE -> 0.3 + 2.6 * Math.pow(e, 7);
             // onion rings from aspherical elements
-            case ImageParams.BOKEH_BUSY -> (0.8 + 0.4 * e) * (1 + 0.3 * Math.sin(e * 22));
+            case ImageParams.BOKEH_BUSY -> (0.8 + 0.4 * e) * (1 + 0.3 * (1 + s.dust()) * Math.sin(e * 22));
             default -> 0.8 + 0.4 * e;
         };
         if (s.spherical() != 0) {
@@ -68,6 +75,43 @@ final class BokehKernel {
             v = (v + (1 - v) * a) * ((1 - a) + a * Math.exp(-2.5 * e * e));
         }
         return (float) Math.max(0, v);
+    }
+
+    /** Below this wear the glass is clean. */
+    static final double DUST_MIN = 0.05;
+
+    /**
+     * Issue #20: how much of the light at (px, py) of a disc (aperture coordinates, -1..1, y down, already turned for
+     * a point in front of the focus plane) the dust on the glass lets through. A worn lens has 2..12 soft dark specks
+     * at fixed places in the aperture, so every disc of the frame shows the same pattern. Also in dof_bokeh.glsl.
+     */
+    static float dust(Shape s, double px, double py) {
+        double amount = s.dust();
+        if (amount < DUST_MIN) return 1;
+        int n = 2 + (int) Math.round(amount * 10);
+        double depthK = Math.min(1, amount * 1.5);
+        double v = 1;
+        for (int i = 0; i < n; i++) {
+            double a = unit(s.dustSeed(), i * 4) * 2 * Math.PI, rad = 0.8 * Math.sqrt(unit(s.dustSeed(), i * 4 + 1));
+            double cx = rad * Math.cos(a), cy = rad * Math.sin(a);
+            double size = 0.05 + 0.07 * unit(s.dustSeed(), i * 4 + 2);
+            double depth = (0.35 + 0.5 * unit(s.dustSeed(), i * 4 + 3)) * depthK;
+            double dx = px - cx, dy = py - cy;
+            v *= 1 - depth * Math.exp(-(dx * dx + dy * dy) / (size * size));
+        }
+        return (float) v;
+    }
+
+    /** 0..1 from the hash, as rcUnit in the shader (24 bits, exact in a float). */
+    static double unit(int seed, int i) {
+        return (pcg(seed * 31 + i) >>> 8) / 16777216.0;
+    }
+
+    /** PCG hash (32-bit, unsigned arithmetic wraps the same in Java ints and GLSL uints). */
+    static int pcg(int v) {
+        int state = v * 747796405 + -1403630843; // 2891336453u
+        int word = ((state >>> ((state >>> 28) + 4)) ^ state) * 277803737;
+        return (word >>> 22) ^ word;
     }
 
     /** A discrete kernel: offsets and normalised weights. */
@@ -114,7 +158,8 @@ final class BokehKernel {
                     cover = Math.min(cover, Math.max(0, r * 1.05 + 0.5 - Math.hypot(cx, cy)));
                 }
                 if (cover <= 0) continue;
-                float wt = (float) (cover * profile(s, Math.min(1, rr / Math.max(0.5, edge)), near));
+                float wt = (float) (cover * profile(s, Math.min(1, rr / Math.max(0.5, edge)), near)
+                        * dust(s, ox / Math.max(0.5, r), oy / Math.max(0.5, r)));
                 if (wt <= 0) continue;
                 dx[k] = x;
                 dy[k] = y;

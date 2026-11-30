@@ -889,7 +889,8 @@ public final class ImagePipeline {
                         double ex = dx - ux * clipShift, ey = dy - uy * clipShift;
                         if (Math.hypot(ex, ey) > r * 1.05) continue;
                         double e = rr / Math.max(1, edge);
-                        float rim = BokehKernel.profile(shape, Math.min(1, e), hl.near);
+                        float rim = BokehKernel.profile(shape, Math.min(1, e), hl.near)
+                                * BokehKernel.dust(shape, (hl.near ? -dx : dx) / Math.max(1, r), (hl.near ? -dy : dy) / Math.max(1, r));
                         if (pass == 0) {
                             sum += rim;
                             continue;
