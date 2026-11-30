@@ -139,7 +139,10 @@ dispatched via `ClientBridge.handlePayload`.
    its auto exposure, temporal accumulation and title timer (IterationT showed a grey frame with "Iteration 3.2.0");
    the frame is rendered at window size (taller FOV if the window is narrower than the sensor) and the centred crop
    with the sensor aspect is the photo (`fw/fh/cx/cy`).
-3. `processing/ImagePipeline` + `ImageParams` — pure Java (no Minecraft classes, unit-tested): exposure,
+3. `processing/ImagePipeline` + `ImageParams` — pure Java (no Minecraft classes, unit-tested). `developSensor` is
+   the list `SENSOR_STAGES` (name, condition, action) in the order of the light's path: a new stage goes there.
+   `processing/StageTimer` times each shot from capture to upload (`-Pprofile=true` logs it with memory as
+   `Shot stages …`). Does: exposure,
    DoF/bokeh, flash, motion blur, rolling shutter, distortion/CA, vignetting, wear, flare, noise, colour.
    `optics/` is pure Java too. Keep both packages free of game classes. Special optics: fisheyes render a capped
    wide rectilinear frame (`Optics.renderVfovDeg`) and `ImagePipeline.fisheye` remaps it; a shifted tilt-shift lens
