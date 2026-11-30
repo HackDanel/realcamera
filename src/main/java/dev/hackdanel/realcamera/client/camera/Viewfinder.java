@@ -1,5 +1,7 @@
 package dev.hackdanel.realcamera.client.camera;
 
+import java.util.List;
+import java.util.ArrayList;
 import dev.hackdanel.realcamera.ClientBridge;
 import dev.hackdanel.realcamera.RealCamera;
 import dev.hackdanel.realcamera.camera.CameraHelper;
@@ -10,6 +12,7 @@ import dev.hackdanel.realcamera.client.capture.PhotoCapture;
 import dev.hackdanel.realcamera.client.hud.FrameSampler;
 import dev.hackdanel.realcamera.component.CameraSettings;
 import dev.hackdanel.realcamera.network.Payloads;
+import dev.hackdanel.realcamera.optics.AfPoints;
 import dev.hackdanel.realcamera.optics.Exposure;
 import dev.hackdanel.realcamera.optics.ExposureScales;
 import dev.hackdanel.realcamera.optics.Optics;
@@ -887,8 +890,9 @@ public final class Viewfinder {
         float[] devSurface = new float[gx * gy];
         double skyGame = SceneMeter.gameLight(mc.level, BlockPos.containing(mc.gameRenderer.getMainCamera().getPosition()).atY(
                 mc.level.getMaxBuildHeight()));
-        double su = settings.afArea() == CameraSettings.AF_POINT ? settings.afX() : 0;
-        double sv = settings.afArea() == CameraSettings.AF_POINT ? settings.afY() : 0;
+        AfPoints.Point selected = settings.afArea() == CameraSettings.AF_POINT ? selectedAfPoint() : null;
+        double su = selected != null ? selected.u() : 0;
+        double sv = selected != null ? selected.v() : 0;
         for (int y = 0; y < gy; y++) {
             double v = 1 - (y + 0.5) * 2 / gy;
             for (int x = 0; x < gx; x++) {
@@ -968,24 +972,36 @@ public final class Viewfinder {
     private static double afTargetDistance(Minecraft mc) {
         var cam = mc.gameRenderer.getMainCamera();
         int area = settings.afArea();
-        double cu = area == CameraSettings.AF_POINT ? settings.afX() : 0;
-        double cv = area == CameraSettings.AF_POINT ? settings.afY() : 0;
+        AfPoints grid = body().afPoints();
+        AfPoints.Point selected = selectedAfPoint();
+        double cu = area == CameraSettings.AF_POINT ? selected.u() : 0;
+        double cv = area == CameraSettings.AF_POINT ? selected.v() : 0;
+        // an optical finder's AF sensor: only the points of the chosen area measure anything
+        List<AfPoints.Point> reach = grid == null ? null : switch (area) {
+            case CameraSettings.AF_POINT -> List.of(selected);
+            case CameraSettings.AF_ZONE -> grid.zone();
+            default -> grid.all();
+        };
         subject = null;
         afU = cu;
         afV = cv;
         afPatch = area == CameraSettings.AF_POINT ? 0.06 : 0.12;
         if (settings.subjectDetect()) {
-            double extent = switch (area) {
+            double extent = reach != null ? 1 : switch (area) {
                 case CameraSettings.AF_POINT -> 0.25;
                 case CameraSettings.AF_ZONE -> 0.45;
                 default -> 1;
             };
             SubjectDetector.Subject s = SubjectDetector.detect(mc.level, mc.getCameraEntity(), cam, sensorVfov(),
-                    sensor().aspect(), body().af().subjectDetect(), extent, cu, cv);
-            if (s != null && (area != CameraSettings.AF_POINT || Math.hypot(s.cx() - cu, s.cy() - cv) < 0.35)) {
+                    sensor().aspect(), body().af().subjectDetect(), extent, cu, cv, reach);
+            if (s != null && (reach != null || area != CameraSettings.AF_POINT
+                    || Math.hypot(s.cx() - cu, s.cy() - cv) < 0.35)) {
                 subject = s;
                 afU = s.cx();
                 afV = s.cy();
+                if (reach != null) {
+                    useAfPoint(reach, s);
+                }
                 return Math.max(chain.lens().minFocusM(), s.distance());
             }
         }
@@ -995,26 +1011,65 @@ public final class Viewfinder {
             double d = rays.planeDistance(rays.cast(dir), dir);
             return Double.isInfinite(d) ? 1000 : d;
         }
-        // wide/zone without a subject: closest-subject priority over a grid, weighted to the centre
-        double span = area == CameraSettings.AF_ZONE ? 0.35 : 0.7;
+        // wide/zone without a subject: closest-subject priority over the AF points, weighted to the centre
         double best = 1000, bestScore = Double.MAX_VALUE;
-        for (int y = -2; y <= 2; y++) {
-            for (int x = -3; x <= 3; x++) {
-                double u = x / 3.0 * span, v = y / 2.0 * span;
-                Vec3 dir = rays.direction(u, v);
-                double d = rays.planeDistance(rays.cast(dir), dir);
-                if (!Double.isInfinite(d)) {
-                    double score = d * (1 + 0.6 * (u * u + v * v)); // prefer the middle a little
-                    if (score < bestScore) {
-                        bestScore = score;
-                        best = d;
-                        afU = u;
-                        afV = v;
-                    }
+        for (AfPoints.Point p : reach != null ? reach : sensorAfGrid(area == CameraSettings.AF_ZONE ? 0.35 : 0.7)) {
+            double u = p.u(), v = p.v();
+            Vec3 dir = rays.direction(u, v);
+            double d = rays.planeDistance(rays.cast(dir), dir);
+            if (!Double.isInfinite(d)) {
+                double score = d * (1 + 0.6 * (u * u + v * v)); // prefer the middle a little
+                if (score < bestScore) {
+                    bestScore = score;
+                    best = d;
+                    afU = u;
+                    afV = v;
                 }
             }
         }
         return best;
+    }
+
+    /** Where a camera focusing on the sensor looks in the wide and zone areas: 7x5 spots over |u|,|v| <= span. */
+    private static List<AfPoints.Point> sensorAfGrid(double span) {
+        List<AfPoints.Point> points = new ArrayList<>(35);
+        for (int y = -2; y <= 2; y++) {
+            for (int x = -3; x <= 3; x++) {
+                points.add(new AfPoints.Point(x / 3.0 * span, y / 2.0 * span));
+            }
+        }
+        return points;
+    }
+
+    /** Focus with the point on the subject that is nearest to its face (people) or middle. */
+    private static void useAfPoint(List<AfPoints.Point> reach, SubjectDetector.Subject s) {
+        double aimV = s.kind() == SubjectDetector.Kind.HUMAN ? s.y1() - (s.y1() - s.y0()) * 0.12 : s.cy();
+        AfPoints.Point p = AfPoints.on(reach, s.x0(), s.y0(), s.x1(), s.y1(), s.cx(), aimV);
+        if (p != null) {
+            afU = p.u();
+            afV = p.v();
+        }
+    }
+
+    /** The AF point the player chose, snapped to the body's points when it has fixed ones. */
+    public static AfPoints.Point selectedAfPoint() {
+        AfPoints grid = body().afPoints();
+        return grid == null ? new AfPoints.Point(settings.afX(), settings.afY())
+                : grid.nearest(settings.afX(), settings.afY());
+    }
+
+    /** Frame position the AF measures at now (the lit point of an optical finder). */
+    public static AfPoints.Point afSpot() {
+        return new AfPoints.Point(afU, afV);
+    }
+
+    /** What the camera recognises while it is not focusing; an optical finder sees only what its AF points cover. */
+    @Nullable
+    private static SubjectDetector.Subject recognise(Minecraft mc) {
+        AfPoints grid = body().afPoints();
+        return SubjectDetector.detect(mc.level, mc.getCameraEntity(), mc.gameRenderer.getMainCamera(),
+                sensorVfov(), sensor().aspect(), body().af().subjectDetect(), 1, 0, 0,
+                grid == null ? null : grid.all());
     }
 
     private static void startAf(Minecraft mc) {
@@ -1093,8 +1148,7 @@ public final class Viewfinder {
             hunting = false;
             focusDistance = settings.focusDistance();
             if (tick % 4 == 0 && settings.subjectDetect()) {
-                subject = SubjectDetector.detect(mc.level, mc.getCameraEntity(), mc.gameRenderer.getMainCamera(),
-                        sensorVfov(), sensor().aspect(), body().af().subjectDetect(), 1, 0, 0);
+                subject = recognise(mc);
             }
             if (shootWhenFocused) {
                 shootWhenFocused = false;
@@ -1127,6 +1181,15 @@ public final class Viewfinder {
             if (subject != null && (settings.afArea() == CameraSettings.AF_TRACKING || settings.subjectDetect())) {
                 SubjectDetector.Subject s = SubjectDetector.track(mc.level, mc.getCameraEntity(),
                         mc.gameRenderer.getMainCamera(), sensorVfov(), sensor().aspect(), subject.entity(), subject.eye());
+                AfPoints grid = body().afPoints();
+                if (s != null && grid != null) {
+                    // the subject left the AF points: tracking is lost
+                    if (AfPoints.on(grid.all(), s.x0(), s.y0(), s.x1(), s.y1(), s.cx(), s.cy()) == null) {
+                        s = null;
+                    } else {
+                        useAfPoint(grid.all(), s);
+                    }
+                }
                 subject = s;
                 target = s != null ? s.distance() : afTargetDistance(mc);
             } else {
@@ -1145,8 +1208,7 @@ public final class Viewfinder {
             focusDistance = (float) Math.exp(cur + Mth.clamp((goal - cur) * 0.6, -maxStep, maxStep));
         } else if (afState == AF_IDLE && tick % 4 == 0 && settings.subjectDetect()) {
             // show what the camera recognises even before focusing (real cameras do)
-            subject = SubjectDetector.detect(mc.level, mc.getCameraEntity(), mc.gameRenderer.getMainCamera(),
-                    sensorVfov(), sensor().aspect(), body().af().subjectDetect(), 1, 0, 0);
+            subject = recognise(mc);
         }
         if (shootWhenFocused && afState == AF_LOCKED) {
             shootWhenFocused = false;
@@ -1559,7 +1621,12 @@ public final class Viewfinder {
         while (RCKeys.AF_RIGHT.consumeClick()) dx += step;
         while (RCKeys.AF_UP.consumeClick()) dy += step;
         while (RCKeys.AF_DOWN.consumeClick()) dy -= step;
-        if ((dx != 0 || dy != 0) && settings.afArea() == CameraSettings.AF_POINT) {
+        AfPoints grid = body().afPoints();
+        if ((dx != 0 || dy != 0) && settings.afArea() == CameraSettings.AF_POINT && grid != null) {
+            AfPoints.Point p = grid.step(settings.afX(), settings.afY(), (int) Math.signum(dx),
+                    dx != 0 ? 0 : (int) Math.signum(dy));
+            update(settings.withAfX((float) p.u()).withAfY((float) p.v()));
+        } else if ((dx != 0 || dy != 0) && settings.afArea() == CameraSettings.AF_POINT) {
             update(settings.withAfX(Mth.clamp(settings.afX() + dx, -0.9f, 0.9f))
                     .withAfY(Mth.clamp(settings.afY() + dy, -0.85f, 0.85f)));
         }

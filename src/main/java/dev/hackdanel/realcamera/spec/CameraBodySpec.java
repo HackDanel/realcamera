@@ -2,8 +2,11 @@ package dev.hackdanel.realcamera.spec;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import dev.hackdanel.realcamera.optics.AfPoints;
 import dev.hackdanel.realcamera.registry.RCRegistries;
 import java.util.List;
+import java.util.Optional;
+import javax.annotation.Nullable;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 
@@ -23,8 +26,8 @@ public record CameraBodySpec(
         List<ResourceKey<ColorProfileSpec>> colorProfiles,
         Flash flash,
         ResourceLocation model,
-        java.util.Optional<Film> film,
-        java.util.Optional<ResourceKey<LensSpec>> fixedLens
+        Optional<Film> film,
+        Optional<ResourceKey<LensSpec>> fixedLens
 ) {
     /** Compact cameras with a built-in lens (X100VI, Q3, T2): the lens is part of the body and cannot be removed. */
     public boolean hasFixedLens() {
@@ -169,13 +172,29 @@ public record CameraBodySpec(
         }
     }
 
-    /** Autofocus: speed multiplier, lowest scene EV it still locks at, subject detection class. */
-    public record Af(float speed, float lowLightEv, String subjectDetect) {
+    private static final Codec<AfPoints> AF_POINTS = RecordCodecBuilder.create(i -> i.group(
+            Codec.INT.listOf().fieldOf("rows").forGetter(AfPoints::rows),
+            Codec.FLOAT.fieldOf("u").forGetter(AfPoints::u),
+            Codec.FLOAT.fieldOf("v").forGetter(AfPoints::v)
+    ).apply(i, AfPoints::new));
+
+    /**
+     * Autofocus: speed multiplier, lowest scene EV it still locks at, subject detection class, AF point layout
+     * (optical-finder bodies only).
+     */
+    public record Af(float speed, float lowLightEv, String subjectDetect, Optional<AfPoints> points) {
         public static final Codec<Af> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.FLOAT.optionalFieldOf("speed", 1f).forGetter(Af::speed),
                 Codec.FLOAT.optionalFieldOf("low_light_ev", -3f).forGetter(Af::lowLightEv),
-                Codec.STRING.optionalFieldOf("subject_detect", "none").forGetter(Af::subjectDetect)
+                Codec.STRING.optionalFieldOf("subject_detect", "none").forGetter(Af::subjectDetect),
+                AF_POINTS.optionalFieldOf("points").forGetter(Af::points)
         ).apply(i, Af::new));
+    }
+
+    /** The AF points of an optical-finder body that has AF; null when the camera focuses on the sensor. */
+    @Nullable
+    public AfPoints afPoints() {
+        return "ovf".equals(viewfinder) && af.speed() > 0 ? af.points().orElse(AfPoints.DEFAULT) : null;
     }
 
     public static final Codec<CameraBodySpec> CODEC = RecordCodecBuilder.create(i -> i.group(

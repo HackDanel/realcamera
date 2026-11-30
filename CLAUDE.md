@@ -111,6 +111,8 @@ dispatched via `ClientBridge.handlePayload`.
    GND, vignetting + correction, noise, clipping, WB, roll-off, profile. Parameters come from the same
    `PhotoCapture.digitalParams` as the photo; `processing/LiveView` is the Java reference of the shader (tested
    against the pipeline in `LiveViewTest`, also feeds the histogram) — change both together.
+   Optical-finder bodies measure only at their AF points (`optics/AfPoints`,
+   body `af.points`; the HUD draws the same list); subject detection there needs a point on the subject.
    AF rays hit block outlines (grass and flowers count). AF needs local contrast (`hud/FrameSampler.contrastAt`,
    the frame read back before the GUI): too little and the lens hunts and fails; it lands with a random error of
    a fraction of the wide-open depth of focus. AF-ON (R) is back-button focus. `client/render/DofPreview` blurs

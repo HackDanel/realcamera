@@ -7,6 +7,7 @@ import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import dev.hackdanel.realcamera.optics.AfPoints;
 import dev.hackdanel.realcamera.RealCamera;
 import dev.hackdanel.realcamera.camera.CameraHelper;
 import dev.hackdanel.realcamera.client.camera.SubjectDetector;
@@ -176,6 +177,9 @@ public final class ViewfinderHud {
         } else {
             // optical finder: data strip below the image area, green LCD style
             bottomBar(g, font, outer.x(), outer.y() + outer.h(), outer.w(), s, exp, OVF_GREEN, 0xE0000000);
+            if (Viewfinder.body().afPoints() != null && Viewfinder.afState() == Viewfinder.AF_LOCKED) {
+                g.drawString(font, "●", outer.x() + 8, outer.y() + outer.h() - 14, GREEN, true); // focus confirmation
+            }
             if (exp != null && Viewfinder.meterWorks()) {
                 meterScale(g, font, outer.cx(), outer.y() + outer.h() - 26, exp.delta());
             }
@@ -260,6 +264,14 @@ public final class ViewfinderHud {
     private static void afOverlay(GuiGraphics g, Frame f, CameraSettings s) {
         boolean mf = s.focusMode() == CameraSettings.FOCUS_MF || !Viewfinder.afAvailable();
         int color = mf ? 0x90FFFFFF : afColor();
+        if ("ovf".equals(Viewfinder.body().viewfinder())) {
+            // an optical finder shows its AF points and nothing else: no boxes around what the camera recognises
+            AfPoints grid = Viewfinder.body().afPoints();
+            if (grid != null) {
+                afPoints(g, f, s, grid, mf);
+            }
+            return;
+        }
         SubjectDetector.Subject subject = Viewfinder.subject();
         if (subject != null) {
             int x0 = f.sx(subject.x0()), x1 = f.sx(subject.x1()), y0 = f.sy(subject.y1()), y1 = f.sy(subject.y0());
@@ -270,12 +282,8 @@ public final class ViewfinderHud {
                 int ex = f.sx(eyeU(subject)), ey = f.sy(eyeV(subject));
                 corners(g, ex - 4, ey - 3, ex + 4, ey + 3, sc);
             }
-            if ("ovf".equals(Viewfinder.body().viewfinder())) {
-                if (Viewfinder.afState() == Viewfinder.AF_LOCKED) return;
-            } else {
-                // mirrorless: the AF area frame stays visible (dimmed) next to the subject box
-                color = 0x60FFFFFF;
-            }
+            // the AF area frame stays visible (dimmed) next to the subject box
+            color = 0x60FFFFFF;
         }
         int size = Math.max(10, f.w() / 22);
         switch (s.afArea()) {
@@ -289,22 +297,41 @@ public final class ViewfinderHud {
                 g.fill(f.cx() - 1, f.cy() - 1, f.cx() + 1, f.cy() + 1, color);
             }
             default -> {
-                if (!"ovf".equals(Viewfinder.body().viewfinder())) {
-                    corners(g, f.sx(-0.9), f.sy(0.85), f.sx(0.9), f.sy(-0.85), 0x60FFFFFF);
-                } else {
-                    // DSLR: a fixed pattern of AF points
-                    for (int y = -2; y <= 2; y++) {
-                        for (int x = -4; x <= 4; x++) {
-                            int px = f.sx(x * 0.12), py = f.sy(y * 0.14);
-                            g.fill(px - 2, py - 2, px + 2, py - 1, 0x80000000);
-                            g.fill(px - 2, py + 1, px + 2, py + 2, 0x80000000);
-                        }
-                    }
-                }
+                corners(g, f.sx(-0.9), f.sy(0.85), f.sx(0.9), f.sy(-0.85), 0x60FFFFFF);
                 if (Viewfinder.afState() != Viewfinder.AF_IDLE && subject == null) {
                     corners(g, f.cx() - size, f.cy() - size * 2 / 3, f.cx() + size, f.cy() + size * 2 / 3, color);
                 }
             }
+        }
+    }
+
+    /**
+     * The AF points etched into an optical finder: the ones the AF area uses are darker, the one that measures lights
+     * up red while it focuses and once it has locked.
+     */
+    private static void afPoints(GuiGraphics g, Frame f, CameraSettings s, AfPoints grid, boolean mf) {
+        java.util.List<AfPoints.Point> used = switch (s.afArea()) {
+            case CameraSettings.AF_POINT -> java.util.List.of(Viewfinder.selectedAfPoint());
+            case CameraSettings.AF_ZONE -> grid.zone();
+            default -> grid.all();
+        };
+        int state = Viewfinder.afState();
+        boolean lit = !mf && (state == Viewfinder.AF_SEARCHING || state == Viewfinder.AF_LOCKED);
+        AfPoints.Point active = lit ? grid.nearest(Viewfinder.afSpot().u(), Viewfinder.afSpot().v()) : null;
+        int hw = Math.max(3, f.w() / 150), hh = Math.max(2, f.w() / 220);
+        for (AfPoints.Point p : grid.all()) {
+            int x = f.sx(p.u()), y = f.sy(p.v());
+            int c = p.equals(active) ? RED : used.contains(p) ? 0xE0000000 : 0x50000000;
+            g.fill(x - hw, y - hh, x + hw, y - hh + 1, c);
+            g.fill(x - hw, y + hh - 1, x + hw, y + hh, c);
+            g.fill(x - hw, y - hh, x - hw + 1, y + hh, c);
+            g.fill(x + hw - 1, y - hh, x + hw, y + hh, c);
+        }
+        if (!mf && s.afArea() == CameraSettings.AF_POINT) {
+            // the selected point gets a second frame, so the arrow keys have something to move
+            AfPoints.Point p = used.get(0);
+            corners(g, f.sx(p.u()) - hw - 3, f.sy(p.v()) - hh - 3, f.sx(p.u()) + hw + 3, f.sy(p.v()) + hh + 3,
+                    p.equals(active) ? RED : 0xE0000000);
         }
     }
 

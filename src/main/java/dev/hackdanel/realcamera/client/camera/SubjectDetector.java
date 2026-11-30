@@ -1,5 +1,6 @@
 package dev.hackdanel.realcamera.client.camera;
 
+import dev.hackdanel.realcamera.optics.AfPoints;
 import java.util.List;
 import javax.annotation.Nullable;
 import net.minecraft.client.Camera;
@@ -74,12 +75,13 @@ public final class SubjectDetector {
     }
 
     /**
+     * @param reach only subjects that one of these AF points lies on (optical finder), or null: anywhere
      * @param area restrict to |u|,|v| <= area (1 = whole frame)
      * @param cu   preferred centre (AF point / zone centre)
      */
     @Nullable
     public static Subject detect(ClientLevel level, Entity viewer, Camera camera, double vfovDeg, double aspect,
-                                 String detect, double area, double cu, double cv) {
+                                 String detect, double area, double cu, double cv, @Nullable List<AfPoints.Point> reach) {
         int lvl = level(detect);
         if (lvl == 0) {
             return null;
@@ -112,6 +114,7 @@ public final class SubjectDetector {
             float x1 = (float) Math.max(Math.max(a[0], b[0]), Math.max(c[0], d[0]));
             float y0 = (float) Math.min(Math.min(a[1], b[1]), Math.min(c[1], d[1]));
             float y1 = (float) Math.max(Math.max(a[1], b[1]), Math.max(c[1], d[1]));
+            if (reach != null && AfPoints.on(reach, x0, y0, x1, y1, (x0 + x1) / 2, (y0 + y1) / 2) == null) continue;
             double size = (y1 - y0) * (x1 - x0);
             double off = Math.hypot(p[0] - cu, p[1] - cv);
             double score = size * (kind == Kind.HUMAN ? 1.5 : 1) / (0.3 + off);

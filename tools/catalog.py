@@ -115,10 +115,12 @@ F120_66 = (56.0, 56.0)
 
 def body(key, name, brand, make, model, tier, btype, mount, sensor, mp, iso, dr, noise, vf, shutter, af, ibis,
          battery, cards, sealing, profiles, flash=(0, 1 / 200), film=None, fixed_lens=None, look=None, drain=1.0,
-         cipa=None, shutter_extra=None, film_extra=None):
+         cipa=None, shutter_extra=None, film_extra=None, af_points=None):
     """
     sensor: (w, h); iso: (base, min, max); noise: (luma, chroma); shutter: (mech_min, elec_min, max, life, sound,
     readout_ms, burst_mech, burst_elec, buffer, efcs); af: (speed, low_light_ev, detect); look: model style/colours.
+    af_points: (rows, u, v) of the AF sensor behind an optical finder: points per row from the top, and how far
+    from the middle the outer columns and rows are (frame coordinates -1..1).
     cipa: CIPA shots per charge (viewfinder use) -> battery_drain = battery capacity / cipa.
     shutter_extra: e.g. {"leaf": True} or {"full_mech": False}; film_extra: {"modes": [...], "meter": "...", "iso_dial": "..."}.
     """
@@ -144,6 +146,8 @@ def body(key, name, brand, make, model, tier, btype, mount, sensor, mp, iso, dr,
         "model": rc(f"item/body/{key}"),
         "flash": {"built_in_gn": flash[0], "sync": flash[1]},
     }
+    if af_points:
+        spec["af"]["points"] = {"rows": list(af_points[0]), "u": af_points[1], "v": af_points[2]}
     if shutter_extra:
         spec["shutter"].update(shutter_extra)
     if film:
@@ -190,6 +194,7 @@ BODIES = [
     body("nikon_d3500", "Nikon D3500", "Nikon", "NIKON CORPORATION", "NIKON D3500", "entry", "dslr", "nikon_f", APSC, 24.2,
          (100, 100, 25600), 13.5, (1.15, 1.1), "ovf", (S4000, S4000, 30, 100000, "dslr", 0, 5, 5, 100, False),
          (0.75, -0.5, "none"), 0, "en_el14a", ["sd"], 0, "nikon", (12, 1 / 200),
+         af_points=((1, 3, 3, 3, 1), 0.48, 0.30),
          look=look("dslr", "NIKON", (200, 40, 30), "D3500"), cipa=1550),
     body("nikon_z50ii", "Nikon Z50II", "Nikon", "NIKON CORPORATION", "NIKON Z50_2", "entry", "mirrorless", "nikon_z", APSC, 20.9,
          (100, 100, 51200), 13.0, (1.1, 1.05), "evf", (S4000, S4000, 30, 150000, MIRRORLESS, 40, 11, 30, 100, True),
@@ -215,10 +220,12 @@ BODIES = [
     body("canon_eos_250d", "Canon EOS 250D", "Canon", "Canon", "Canon EOS 250D", "entry", "dslr", "canon_ef", APSC_CANON, 24.1,
          (100, 100, 25600), 12.5, (1.2, 1.15), "ovf", (S4000, S4000, 30, 100000, "dslr", 0, 5, 5, 40, False),
          (0.75, -0.5, "none"), 0, "lp_e17", ["sd"], 0, "canon", (9.8, 1 / 200),
+         af_points=((1, 2, 3, 2, 1), 0.44, 0.30),
          look=look("dslr", "Canon", (200, 30, 30), "250D"), cipa=1070),
     body("canon_eos_5d4", "Canon EOS 5D Mark IV", "Canon", "Canon", "Canon EOS 5D Mark IV", "pro", "dslr", "canon_ef", (36.0, 24.0), 30.4,
          (100, 100, 32000), 13.6, (1.0, 1.0), "ovf", (S8000, S8000, 30, 150000, "dslr", 0, 7, 7, 21, False),
          (1.0, -3, "face"), 0, "lp_e6nh", ["cf", "sd"], 2, "canon", (0, 1 / 200),
+         af_points=((11, 13, 13, 13, 11), 0.56, 0.34),
          look=look("dslr", "Canon", (200, 30, 30), "5D IV"), cipa=900),
     body("canon_eos_r50", "Canon EOS R50", "Canon", "Canon", "Canon EOS R50", "entry", "mirrorless", "canon_rf", APSC_CANON, 24.2,
          (100, 100, 32000), 12.5, (1.15, 1.1), "evf", (S4000, S8000, 30, 100000, MIRRORLESS, 40, 12, 15, 28, True),
@@ -306,7 +313,8 @@ BODIES = [
     body("contax_t2", "Contax T2", "Contax", "KYOCERA", "CONTAX T2", "pro", "film_compact", "fixed", F135, 24.0,
          (100, 25, 5000), 12.0, (0, 0), "ovf", (1 / 500, 1 / 500, 8, 50000, "leaf", 0, 1.5, 1.5, 1, False),
          (0.5, -12, "none"), 0, "cr2_lithium", [], 0, "", (8, 1 / 500), film=("135", False), drain=0.5,
-         fixed_lens="contax_t2_sonnar_38", look=look("compact", "CONTAX", (200, 160, 60), "T2", top=TITAN, body_c=TITAN), shutter_extra={"leaf": True}, film_extra={"modes": ["p", "a"], "iso_dial": "dx"}),
+         fixed_lens="contax_t2_sonnar_38", af_points=((1,), 0, 0),
+         look=look("compact", "CONTAX", (200, 160, 60), "T2", top=TITAN, body_c=TITAN), shutter_extra={"leaf": True}, film_extra={"modes": ["p", "a"], "iso_dial": "dx"}),
 ]
 
 # ----------------------------------------------------------------------------- lenses

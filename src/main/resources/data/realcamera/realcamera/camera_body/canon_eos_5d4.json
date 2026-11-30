@@ -34,7 +34,18 @@
   "af": {
     "speed": 1.0,
     "low_light_ev": -3,
-    "subject_detect": "face"
+    "subject_detect": "face",
+    "points": {
+      "rows": [
+        11,
+        13,
+        13,
+        13,
+        11
+      ],
+      "u": 0.56,
+      "v": 0.34
+    }
   },
   "ibis_stops": 0,
   "battery_type": "realcamera:lp_e6nh",

@@ -34,7 +34,18 @@
   "af": {
     "speed": 0.75,
     "low_light_ev": -0.5,
-    "subject_detect": "none"
+    "subject_detect": "none",
+    "points": {
+      "rows": [
+        1,
+        2,
+        3,
+        2,
+        1
+      ],
+      "u": 0.44,
+      "v": 0.3
+    }
   },
   "ibis_stops": 0,
   "battery_type": "realcamera:lp_e17",
