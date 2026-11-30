@@ -90,7 +90,10 @@ dispatched via `ClientBridge.handlePayload`.
    and light curve averaged over all surfaces in the frame (`Viewfinder.developEv/developGameLight`, Shot.sceneEv/gameLight;
    the meter needle `Exposure.Result.delta` stays the reflected reading). Then `processing/ShadeMap` puts each region at
    its real light (2^(EV here - ref) / game light ratio: shade 2-3 stops darker than the game's flat curve) — photo:
-   192-wide ray grid (`CameraRays.grids()[4]`, edge-aware upsampled); EVF: `Viewfinder.shadeMap` 48-wide over the
+   per pixel from the `LightVolume` voxels (`processing/VoxelLight`: GPU depth → world point, normal from neighbouring
+   pixels snapped to an axis, same interpolation as the shader, `ShadeMap.levelEv/levelGameLight` via a 1/16-level
+   table; also the per-pixel light curve the flash reads), the 192-wide ray grid (`CameraRays.grids()[4]`, edge-aware
+   upsampled) beyond the box or without a recent box (volume ticks while any camera is raised, not with a pack); EVF: `Viewfinder.shadeMap` 48-wide over the
    frame x1.25, cast a quarter of its rows per tick in the orientation the pass began with, each cell with its distance;
    texture `LightMap` (R correction, G log distance) in `realcamera_evf`: every pixel is re-projected into the map by
    its depth and the camera's turn/move since (`MapRot*`/`MapShift`), and only cells at about its own distance count

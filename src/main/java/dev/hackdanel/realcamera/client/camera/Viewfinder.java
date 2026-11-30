@@ -765,16 +765,22 @@ public final class Viewfinder {
      * camera is now); each cell also keeps its distance so the screen can spread it only over pixels at that depth.
      */
     private static void updateShadeMap(Minecraft mc) {
-        if (!dev.hackdanel.realcamera.client.render.EvfPreview.electronicFinder() || body().isFilm()
-                || dev.hackdanel.realcamera.client.render.ShaderCompat.packInUse()) {
+        if (dev.hackdanel.realcamera.client.render.ShaderCompat.packInUse()) {
+            // a shader pack draws its own shading: neither the finder nor the photo simulates it
             shadeMap = null;
             shadePass = null;
             dev.hackdanel.realcamera.client.render.LightVolume.clear();
             return;
         }
+        // per-pixel light near the camera: the photo reads it whatever the finder
         long tv = System.nanoTime();
-        dev.hackdanel.realcamera.client.render.LightVolume.tick(mc); // per-pixel light near the camera
+        dev.hackdanel.realcamera.client.render.LightVolume.tick(mc);
         volumeNanos += System.nanoTime() - tv;
+        if (!dev.hackdanel.realcamera.client.render.EvfPreview.electronicFinder() || body().isFilm()) {
+            shadeMap = null;
+            shadePass = null;
+            return;
+        }
         net.minecraft.client.Camera camera = mc.gameRenderer.getMainCamera();
         double aspect = sensor().aspect();
         int gw = SHADE_W, gh = Math.max(1, (int) Math.round(gw / aspect));

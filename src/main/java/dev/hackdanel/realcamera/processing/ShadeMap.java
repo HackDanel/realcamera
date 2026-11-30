@@ -25,6 +25,26 @@ public final class ShadeMap {
         return (float) Math.max(MIN, Math.min(MAX, f));
     }
 
+    /**
+     * Scene EV of a point from its sky and block light levels (0..15, may be interpolated): daylight dimmed by the
+     * sky falloff (about -2.6 EV one block under an overhang, nothing without sky light), the light of torches and
+     * lamps, and the ambient light of the dimension. {@code SceneMeter.pointEv} and the shader's {@code levelStops}
+     * use this formula.
+     */
+    public static double levelEv(double sky, double block, double daylightEv, double ambientEv) {
+        sky = Math.max(0, Math.min(15, sky));
+        double b = Math.max(0, Math.min(15, block)) / 15.0;
+        double falloff = sky <= 0 ? -40 : -2.6 * Math.pow(15 - sky, 0.85);
+        double lum = Math.pow(2, daylightEv + falloff) + 128 * b * b * b + Math.pow(2, ambientEv) + Math.pow(2, -10);
+        return Math.log(lum) / Math.log(2);
+    }
+
+    /** How brightly the game draws a point with these light levels (its light map curve, 0..1). */
+    public static double levelGameLight(double sky, double block, double skyDarken) {
+        double f = Math.max(Math.max(0, Math.min(15, sky)) * skyDarken, Math.max(0, Math.min(15, block))) / 15.0;
+        return 0.05 + 0.95 * f / (4 - 3 * f);
+    }
+
     /** Corrections of a grid of cells (EV and light curve per cell). */
     public static float[] factors(float[] ev, float[] gameLight, double refEv, double refGameLight) {
         float[] out = new float[ev.length];

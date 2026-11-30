@@ -50,6 +50,12 @@ public final class CameraRays {
         return origin;
     }
 
+    /** The projection {@link #point} uses, for pure-Java code that maps pixels to the world. */
+    public dev.hackdanel.realcamera.processing.VoxelLight.View view() {
+        return new dev.hackdanel.realcamera.processing.VoxelLight.View(origin.x, origin.y, origin.z, forward.x, forward.y,
+                forward.z, right.x, right.y, right.z, up.x, up.y, up.z, axis.x, axis.y, axis.z, tanH, tanV);
+    }
+
     public Vec3 forward() {
         return forward;
     }

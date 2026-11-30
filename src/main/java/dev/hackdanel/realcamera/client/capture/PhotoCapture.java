@@ -30,6 +30,7 @@ import dev.hackdanel.realcamera.processing.LayeredDepth;
 import dev.hackdanel.realcamera.processing.LightSources;
 import dev.hackdanel.realcamera.processing.ShadeMap;
 import dev.hackdanel.realcamera.processing.StageTimer;
+import dev.hackdanel.realcamera.processing.VoxelLight;
 import dev.hackdanel.realcamera.processing.ImagePipeline;
 import dev.hackdanel.realcamera.processing.JpegCodec;
 import dev.hackdanel.realcamera.spec.ColorProfileSpec;
@@ -157,6 +158,8 @@ public final class PhotoCapture {
         boolean pack;
         /** Geometry of the open long exposure, for flashes of other photographers that fire meanwhile. */
         CameraRays rays;
+        @javax.annotation.Nullable
+        VoxelLight voxels;
         /** Light those flashes added, on the ray grid (exposure relative to a correct one), or null. */
         float[] remote;
 
@@ -314,6 +317,7 @@ public final class PhotoCapture {
             int gw = 192, gh = Math.max(1, Math.round(gw / a.shot.chain().sensor().aspect()));
             CameraRays rays = rays(mc, a.shot);
             float[][] grids = rays.grids(gw, gh, true);
+            VoxelLight voxels = voxels(mc, rays, a.pack);
             Shot shot = a.shot.withField(rays.motionField());
             a.timer.mark("ray grids");
             // other photographers' flashes that fired while this (short) exposure was open
@@ -329,7 +333,7 @@ public final class PhotoCapture {
             image.close();
             a.timer.mark("to RGB");
             submit(mc, new Frame(shot, rgb, null, a.w, a.h, grids[0], grids[1], grids[4], grids[2], a.gpuDepth,
-                    layers(a, grids[3]), gw, gh, a.shot.seconds(), remote, a.pack, rays, a.timer));
+                    layers(a, grids[3]), gw, gh, a.shot.seconds(), remote, a.pack, rays, voxels, a.timer));
             return;
         }
         accumulateFrame(mc, a);
@@ -450,6 +454,7 @@ public final class PhotoCapture {
             a.entityGrid = grids[2];
             a.kindGrid = grids[3];
             a.evGrid = grids[4];
+            a.voxels = voxels(mc, a.rays, a.pack);
             a.timer.mark("ray grids");
             for (int i = 0; i < 2; i++) {
                 a.pbo[i] = GL15.glGenBuffers();
@@ -498,7 +503,7 @@ public final class PhotoCapture {
         }
         a.timer.mark("average and restore window");
         submit(mc, new Frame(a.shot, null, linear, a.w, a.h, a.depthGrid, a.lightGrid, a.evGrid, a.entityGrid, a.gpuDepth,
-                layers(a, a.kindGrid), a.gw, a.gh, elapsed, a.remote, a.pack, a.rays, a.timer));
+                layers(a, a.kindGrid), a.gw, a.gh, elapsed, a.remote, a.pack, a.rays, a.voxels, a.timer));
     }
 
     /** Sum one frame (GL rows are bottom-up) into the float buffer in linear light. */
@@ -599,6 +604,19 @@ public final class PhotoCapture {
         return any ? out : null;
     }
 
+    /**
+     * The world's light levels around the camera for per-pixel shading ({@link VoxelLight}): the light volume the
+     * finder keeps while the camera is raised, if it is recent; null with a shader pack (it draws its own shading).
+     */
+    @javax.annotation.Nullable
+    private static VoxelLight voxels(Minecraft mc, CameraRays rays, boolean pack) {
+        var box = dev.hackdanel.realcamera.client.render.LightVolume.box();
+        if (pack || box == null || mc.level == null || System.nanoTime() - box.nanos() > 3_000_000_000L) return null;
+        var model = new VoxelLight.Model(dev.hackdanel.realcamera.client.camera.SceneMeter.daylightEv(mc.level, 1f),
+                dev.hackdanel.realcamera.client.camera.SceneMeter.ambientEv(mc.level), mc.level.getSkyDarken(1f));
+        return new VoxelLight(box.volume(), model, rays.view());
+    }
+
     private static CameraRays rays(Minecraft mc, Shot s) {
         return new CameraRays(mc.level, mc.getCameraEntity(), mc.gameRenderer.getMainCamera(),
                 s.chain().renderVfovDeg(s.focal(), s.settings(), s.focusDistance()), s.chain().sensor().aspect(), 512)
@@ -669,7 +687,8 @@ public final class PhotoCapture {
     private record Frame(Shot shot, int[] rgb, float[] linear, int w, int h, float[] depthGrid, float[] lightGrid,
                          float[] evGrid, float[] entityGrid, float[] gpuDepth, @javax.annotation.Nullable DepthStack layers,
                          int gw, int gh, double seconds, float[] remote, boolean pack,
-                         @javax.annotation.Nullable CameraRays rays, StageTimer timer) {}
+                         @javax.annotation.Nullable CameraRays rays, @javax.annotation.Nullable VoxelLight voxels,
+                         StageTimer timer) {}
 
     /** What the developer needs besides the frame, taken from the game on the render thread. */
     private record Developer(@javax.annotation.Nullable LightSources.Found emitters, ColorProfileSpec profile,
@@ -750,6 +769,8 @@ public final class PhotoCapture {
             }
             float[] depth = gpu ? DepthUpsampler.fillUnknown(gpuDepth, () -> DepthUpsampler.upsample(grid, gw, gh, guide, w, h))
                     : DepthUpsampler.upsample(grid, gw, gh, guide, w, h);
+            // the nearest surface drawn in each pixel (water, glass, smoke): it is what the light falls on
+            float[] seen = depth;
             // the camera focuses through water, glass and ice on what lies behind them; particles and weather stay
             if (gpu && layers != null) {
                 float[] surf = layers.surface();
@@ -792,6 +813,14 @@ public final class PhotoCapture {
             if (!pack && evGrid != null && lightGrid != null) {
                 float[] fac = ShadeMap.factors(evGrid, lightGrid, s.sceneEv(), s.gameLight());
                 shade = DepthUpsampler.upsample(fac, gw, gh, guide, w, h);
+                // near the camera per pixel from the world's light levels, as the electronic finder shows it; the
+                // light curve too (the flash reads the surface colour from it): the grid blurs both over a few blocks
+                if (frame.voxels() != null) {
+                    timer.mark("relight");
+                    int lit = frame.voxels().shade(seen, w, h, s.sceneEv(), s.gameLight(), shade, light);
+                    RealCamera.LOGGER.debug("Voxel light: {} of {} pixels", lit, w * h);
+                    timer.mark("voxel light");
+                }
                 float[] factor = shade;
                 java.util.stream.IntStream.range(0, h).parallel().forEach(y -> {
                     for (int i = y * w, end = i + w; i < end; i++) {

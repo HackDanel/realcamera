@@ -139,6 +139,14 @@ public final class DofAutotest {
         }, 40);
     }
 
+    /** A photo with the camera already raised (the light volume of the finder is ready). */
+    private static void photoHere(String label) {
+        step("shoot " + label, Viewfinder::debugPressShutter, 5);
+        until("started " + label, PhotoCapture::busy, 80);
+        until("stored " + label, () -> !PhotoCapture.busy(), 1200);
+        step("after " + label, () -> log("PASS shot {}", label), 10);
+    }
+
     private static String f4(double v) {
         return String.format(java.util.Locale.ROOT, "%.4f", v);
     }
@@ -480,6 +488,8 @@ public final class DofAutotest {
         until("viewfinder evf", Viewfinder::isActive, 60);
         step("settle evf", () -> {}, 40);
         step("evf shade screenshot", () -> pendingScreenshot = "vf_evf_shade", 10);
+        // the photo shades per pixel from the same light volume (VoxelLight): it must look like the finder
+        photoHere("evf shade");
         for (int i = 0; i < 12; i++) {
             step("pan evf", () -> {
                 var pl = Minecraft.getInstance().player;
@@ -500,6 +510,7 @@ public final class DofAutotest {
             pl.xRotO = 10;
         }, 80);
         step("evf far screenshot", () -> pendingScreenshot = "vf_evf_far", 10);
+        photoHere("evf far");
         step("evf far side", () -> {
             var pl = Minecraft.getInstance().player;
             pl.setYRot(60);
