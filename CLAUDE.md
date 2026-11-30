@@ -30,6 +30,9 @@ The system Java may be newer than 21; Gradle downloads JDK 21 itself (foojay too
 - `./gradlew build` — jar in `build/libs/`
 - `./gradlew test` — JUnit tests (pure-Java optics and image pipeline, catalog consistency, analysis records); they run
   in the NeoForge unit-test environment, the project dir comes in as `realcamera.projectDir`
+- the 4K pipeline benchmark is skipped unless `-Prealcamera.benchmark=true`
+- CI (`.github/workflows/build.yml`): `./gradlew build`, and `python3 tools/check_generated.py` — fails when committed
+  files differ from the generators' output (PNGs compared by pixels, `.ogg` not compared); needs a clean `src/`
 - single test: `./gradlew test --tests 'dev.hackdanel.realcamera.processing.ImagePipelineTest'` (append `.methodName` for one method)
 - `./gradlew runClient` / `runClient2` (second client, nick Player2) / `runServer` (the owner must set `eula=true` in `run/eula.txt` themselves — do not do it for them)
 - `./gradlew runClientAutotest -Pautotest=stage1|…|stage7|dof`, and `-Pautotest=stage8 -Pviewer=jei|emi|rei` — unattended end-to-end run in `run-autotest/`: creates a world, builds a scene, shoots, prints, etc. Results are `[autotest] PASS/FAIL` log lines; screenshots go to `run-autotest/screenshots/autotest/`, photos to `run-autotest/screenshots/realcamera/<date>/`. Check results visually by reading those images. The autotest window must not be touched while it runs.

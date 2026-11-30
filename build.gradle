@@ -152,6 +152,8 @@ test {
     // unit tests run inside a game environment with its own working directory
     systemProperty 'realcamera.projectDir', projectDir.absolutePath
     maxHeapSize = '3g' // the 4K pipeline benchmark
+    // the benchmark only runs on request: -Prealcamera.benchmark=true
+    systemProperty 'realcamera.benchmark', project.findProperty('realcamera.benchmark') ?: 'false'
 }
 
 // Copy Sodium + Iris into every client run directory. Skip with -PnoShaders (then delete the jars

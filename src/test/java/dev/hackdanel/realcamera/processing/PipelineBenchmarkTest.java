@@ -4,11 +4,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.SplittableRandom;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
 /**
  * Plan stage 8 profiling: develops a 100 MP-class frame (3840×2560) with depth of field, bokeh highlights, motion,
  * lens geometry, flare and noise, and prints how long each variant takes. Fails only if something is absurdly slow.
+ * Slow, so it runs only on request: {@code ./gradlew test -Prealcamera.benchmark=true}.
  */
+@EnabledIfSystemProperty(named = "realcamera.benchmark", matches = "true")
 class PipelineBenchmarkTest {
     private static final int W = 3840, H = 2560;
 

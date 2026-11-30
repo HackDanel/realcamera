@@ -1364,7 +1364,11 @@ record-ы с кодеками:
 | `PaperDataTest` | какая настенная рамка принимает отпечаток на какой бумаге |
 | `CatalogTest`, `RecipeLoadTest`, `LangTest` | ссылки каталога, правило адаптеров, модели, названия, рецепты; en/ru с одинаковыми ключами и все ключи из кода существуют |
 | `LiveViewTest` | превью EVF совпадает с конвейером снимка |
-| `PipelineBenchmarkTest` | время конвейера на 4K |
+| `PipelineBenchmarkTest` | время конвейера на 4K; идёт только с `-Prealcamera.benchmark=true` |
+
+**CI** (`.github/workflows/build.yml`, на push в `main`/`patch-*` и на каждый pull request): `./gradlew build` вместе с
+юнит-тестами и `python3 tools/check_generated.py`. Скрипт запускает все генераторы и падает, если закоммиченные файлы
+отличаются от их вывода (PNG сравниваются по пикселям, `.ogg` не сравниваются: ffmpeg каждый раз пишет другие байты).
 
 **Сквозные автотесты** в игре (`runClientAutotest -Pautotest=…`), всегда с Iris + Sodium + Complementary в
 `run-autotest`: stage1 (снимок → печать → рамка, A3 в рамке 4×3 и отказ 10×15 в рамке 2×2 → все экраны), stage2 (адаптеры, ТК, кроп, видоискатели, серия,
