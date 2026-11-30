@@ -141,7 +141,8 @@ public class CameraPartsMenu extends AbstractContainerMenu {
     /**
      * Taking film out of the camera. Rewound film is safe. A roll still on the take-up spool is ruined
      * where the light reaches it: in the light (level > 3) it gets fogged; in the dark it is wound back by
-     * hand. An unused roll goes back to fresh.
+     * hand. A camera held together with a changing bag in the other hand is light-tight. An unused roll
+     * goes back to fresh.
      */
     public static void openBack(Player p, ItemStack stack) {
         var roll = stack.get(RCComponents.FILM.get());
@@ -152,7 +153,9 @@ public class CameraPartsMenu extends AbstractContainerMenu {
         }
         var next = roll.withState(dev.hackdanel.realcamera.component.FilmRoll.EXPOSED);
         // 120 film is not rewound: it is wound on to the end onto the take-up spool, its paper backing keeps it safe
-        if (!"120".equals(roll.format()) && !p.level().isClientSide && p.level().getMaxLocalRawBrightness(p.blockPosition()) > 3) {
+        if (!"120".equals(roll.format()) && !p.level().isClientSide
+                && p.level().getMaxLocalRawBrightness(p.blockPosition()) > 3
+                && !dev.hackdanel.realcamera.gameplay.Darkroom.changingBagCoversFilm(p)) {
             next = next.fog();
             p.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.realcamera.film_fogged"), true);
         }
