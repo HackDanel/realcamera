@@ -360,6 +360,9 @@ public final class ImagePipeline {
         return n > 0 && sum / n < lum * 0.35f;
     }
 
+    /** Flash light below this share of a correct exposure is not added (the fall-off ends there, not at a range). */
+    static final double FLASH_FLOOR = 0.004;
+
     /**
      * Flash light: E(d) = flashAt1m / d² relative to a correct exposure, applied to the surface colour
      * (pixel brightness divided by the light the game lit it with). Rows below the curtain edge (when
@@ -378,8 +381,9 @@ public final class ImagePipeline {
                 int i = y * w + px;
                 double e = 0;
                 double d = Math.max(0.3, depth[i]);
-                if (y < lastRow && d <= 200) { // sky and far away: the flash does not reach
+                if (y < lastRow) {
                     e = x.flashAt1m() / (d * d);
+                    if (e < FLASH_FLOOR) e = 0; // far away and sky: 8 stops under, nothing to add
                 }
                 if (other != null) e += other[i];
                 if (e <= 0) continue;

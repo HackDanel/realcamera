@@ -15,6 +15,7 @@ import dev.hackdanel.realcamera.network.Payloads;
 import dev.hackdanel.realcamera.optics.AfPoints;
 import dev.hackdanel.realcamera.optics.Exposure;
 import dev.hackdanel.realcamera.optics.ExposureScales;
+import dev.hackdanel.realcamera.optics.FlashExposure;
 import dev.hackdanel.realcamera.optics.Optics;
 import dev.hackdanel.realcamera.processing.ImageParams;
 import dev.hackdanel.realcamera.registry.RCSounds;
@@ -577,11 +578,18 @@ public final class Viewfinder {
         return body().shutter().leaf() ? 0 : body().flash().sync();
     }
 
+    /** Slowest shutter time the hand holds steady with this focal length and the stabiliser. */
+    private static double handheldLimitS() {
+        double stab = settings.stabilization() ? chain.stabilizationStops() : 0;
+        return Optics.handheldLimit(Optics.focal35(focal(), sensor().cropFactor()), stab);
+    }
+
     /** A flash will fire with this exposure: wanted by the flash mode, present, and the shutter type allows it. */
     private static boolean flashWanted() {
         int mode = settings.flashMode();
         boolean wanted = mode == CameraSettings.FLASH_FILL || mode == CameraSettings.FLASH_REAR
-                || (mode == CameraSettings.FLASH_AUTO && meteredEv < 8);
+                || (mode == CameraSettings.FLASH_AUTO && exposure != null
+                    && FlashExposure.autoFires(exposure.seconds(), handheldLimitS()));
         return wanted && flashGn() > 0 && (!electronic() || body().shutter().electronicFlashSync() > 0);
     }
 
@@ -1477,28 +1485,14 @@ public final class Viewfinder {
         float gn = flashGn();
         emittedGn = 0;
         if (flashWanted() && flashReady()) {
-            double iso = exposure.iso(), n = exposure.fNumber();
-            double gnIso = gn * Math.sqrt(iso / 100);
-            double d = Math.max(0.5, focusDistance);
-            double sync = flashSyncS();
-            boolean leaf = sync <= 0;
             boolean hss = !parts.flash().isEmpty() && dev.hackdanel.realcamera.camera.Specs.flash(regs, parts.flash())
                     .map(f -> f.hss()).orElse(false);
-            // The flash light passes the filter and the lens like the ambient light does. High-speed sync pulses the
-            // flash for the whole travel of the slit: entering it costs about 1.7 EV, and every stop faster another.
-            double efficiency = Math.pow(2, -lightLossEv());
-            if (seconds < sync && !leaf && hss) {
-                efficiency *= 0.3 * seconds / sync;
-            }
-            double full = Math.pow(gnIso / (n * d), 2) * efficiency; // exposure at the subject at full power
-            double target = Math.pow(2, settings.flashComp() / 3.0) * (meteredEv > 10 ? 0.5 : 1.0); // fill vs main light
-            // TTL meters the pre-flash through the lens: it raises the power for all of the above, up to full
-            double power = Math.max(1 / 128.0, Math.min(1, target / full));
-            flashAt1m = power * Math.pow(gnIso / n, 2) * efficiency;
-            emittedGn = (float) (gn * Math.sqrt(power));
-            if (seconds < sync && !leaf && !hss) {
-                flashTop = seconds / sync; // the second curtain shades the rest of the frame
-            }
+            var flash = FlashExposure.solve(new FlashExposure.Setup(gn, exposure.iso(), exposure.fNumber(),
+                    focusDistance, seconds, flashSyncS(), hss, lightLossEv(), settings.flashComp() / 3.0, meteredEv));
+            flashAt1m = flash.at1m();
+            flashTop = flash.top();
+            emittedGn = (float) flash.emittedGn();
+            double power = flash.power();
             double recycle = dev.hackdanel.realcamera.camera.Specs.flash(regs, parts.flash()).map(f -> f.recycleS()).orElse(3f);
             flashReadyMs = System.currentTimeMillis() + (long) (recycle * 1000 * Math.max(0.1, power));
         }
