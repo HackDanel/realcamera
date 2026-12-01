@@ -14,7 +14,7 @@ class FlashExposureTest {
     @Test
     void ttlExposesTheSubjectRight() {
         // GN 36 at f/4 reaches 9 m at full power: at 3 m TTL fires 1/9
-        var r = FlashExposure.solve(setup(3, 1 / 125.0, 1 / 200.0, false, 4));
+        var r = FlashExposure.solve(setup(3, 1 / 125.0, 1 / 200.0, false, -40));
         assertEquals(1 / 9.0, r.power(), 1e-6);
         assertEquals(1, r.at1m() / 9, 1e-6, "correct exposure at the subject");
         assertEquals(12, r.emittedGn(), 1e-6);
@@ -23,23 +23,23 @@ class FlashExposureTest {
 
     @Test
     void farSubjectGetsFullPowerAndIsUnderexposed() {
-        var r = FlashExposure.solve(setup(18, 1 / 125.0, 1 / 200.0, false, 4));
+        var r = FlashExposure.solve(setup(18, 1 / 125.0, 1 / 200.0, false, -40));
         assertEquals(1, r.power());
         assertEquals(0.25, r.at1m() / (18 * 18), 1e-6, "twice the reach: two stops under");
     }
 
     @Test
     void closeSubjectStopsAtMinimumPower() {
-        var r = FlashExposure.solve(new FlashExposure.Setup(60, 400, 1.4, 0.5, 1 / 60.0, 1 / 200.0, false, 0, 0, 4));
+        var r = FlashExposure.solve(new FlashExposure.Setup(60, 400, 1.4, 0.5, 1 / 60.0, 1 / 200.0, false, 0, 0, -40));
         assertEquals(FlashExposure.MIN_POWER, r.power());
         assertTrue(r.at1m() / 0.25 > 1, "overexposed at the minimum power");
     }
 
     @Test
     void isoAndFiltersScaleTheReach() {
-        var base = FlashExposure.solve(setup(12, 1 / 125.0, 1 / 200.0, false, 4));
-        var iso = FlashExposure.solve(new FlashExposure.Setup(36, 400, 4, 12, 1 / 125.0, 1 / 200.0, false, 0, 0, 4));
-        var nd = FlashExposure.solve(new FlashExposure.Setup(36, 100, 4, 12, 1 / 125.0, 1 / 200.0, false, 1, 0, 4));
+        var base = FlashExposure.solve(setup(12, 1 / 125.0, 1 / 200.0, false, -40));
+        var iso = FlashExposure.solve(new FlashExposure.Setup(36, 400, 4, 12, 1 / 125.0, 1 / 200.0, false, 0, 0, -40));
+        var nd = FlashExposure.solve(new FlashExposure.Setup(36, 100, 4, 12, 1 / 125.0, 1 / 200.0, false, 1, 0, -40));
         assertEquals(1, base.power());
         assertTrue(iso.power() < 1 && Math.abs(iso.at1m() / 144 - 1) < 1e-6, "ISO 400 doubles the reach");
         assertEquals(base.at1m() / 2, nd.at1m(), 1e-9, "one stop of filter costs one stop of flash");
@@ -58,27 +58,61 @@ class FlashExposureTest {
 
     @Test
     void preflashOfAnAverageWallMatchesTheDistance() {
-        var byDistance = FlashExposure.solve(setup(3, 1 / 125.0, 1 / 200.0, false, 4));
-        var byPreflash = FlashExposure.solve(setup(3, 1 / 125.0, 1 / 200.0, false, 4), wall(3, 1, 10, 0));
+        var byDistance = FlashExposure.solve(setup(3, 1 / 125.0, 1 / 200.0, false, -40));
+        var byPreflash = FlashExposure.solve(setup(3, 1 / 125.0, 1 / 200.0, false, -40), wall(3, 1, 10, 0));
         assertEquals(byDistance.power(), byPreflash.power(), 1e-9);
     }
 
     @Test
     void preflashReadsReflectanceLikeARealMeter() {
-        var white = FlashExposure.solve(setup(3, 1 / 125.0, 1 / 200.0, false, 4), wall(3, 2, 10, 0));
-        var dark = FlashExposure.solve(setup(3, 1 / 125.0, 1 / 200.0, false, 4), wall(3, 0.5, 10, 0));
+        var white = FlashExposure.solve(setup(3, 1 / 125.0, 1 / 200.0, false, -40), wall(3, 2, 10, 0));
+        var dark = FlashExposure.solve(setup(3, 1 / 125.0, 1 / 200.0, false, -40), wall(3, 0.5, 10, 0));
         assertEquals(4, dark.power() / white.power(), 1e-9, "a white wall gets two stops less than a dark one");
     }
 
     @Test
-    void skyReturnsNothingAndFarBackgroundRaisesThePower() {
-        var sky = FlashExposure.solve(setup(3, 1 / 125.0, 1 / 200.0, false, 4), wall(3, 1, 0, 10));
-        var byDistance = FlashExposure.solve(setup(3, 1 / 125.0, 1 / 200.0, false, 4));
+    void skyReturnsNothingAndFarBackgroundBarelyMatters() {
+        var sky = FlashExposure.solve(setup(3, 1 / 125.0, 1 / 200.0, false, -40), wall(3, 1, 0, 10));
+        var byDistance = FlashExposure.solve(setup(3, 1 / 125.0, 1 / 200.0, false, -40));
         assertEquals(byDistance.power(), sky.power(), 1e-9, "only sky: back to the focus distance");
+        // a subject at 3 m before a background at 30 m (a plain average fired twice the power: a stop over)
         double[] dist = {3, 3, 30, 30}, r = {1, 1, 1, 1}, cos = {1, 1, 1, 1}, w = {1, 1, 1, 1};
-        var mixed = FlashExposure.solve(setup(3, 1 / 125.0, 1 / 200.0, false, 4),
+        var mixed = FlashExposure.solve(setup(3, 1 / 125.0, 1 / 200.0, false, -40),
                 new FlashExposure.Preflash(dist, r, cos, w));
-        assertTrue(mixed.power() > byDistance.power() * 1.9, "the far half barely returns light: TTL fires more");
+        assertEquals(byDistance.power(), mixed.power(), byDistance.power() * 0.05, "the subject is exposed, not the average");
+    }
+
+    @Test
+    void smallSubjectBeforeFarBackgroundIsNotBurntOut() {
+        // 2 of 54 cells on a person at 5 m, the rest a hillside at 40 m
+        int n = 54;
+        double[] dist = new double[n], r = new double[n], cos = new double[n], w = new double[n];
+        for (int i = 0; i < n; i++) {
+            dist[i] = i < 2 ? 5 : 40;
+            r[i] = 1;
+            cos[i] = 1;
+            w[i] = 1;
+        }
+        var byDistance = FlashExposure.solve(setup(5, 1 / 125.0, 1 / 200.0, false, -40));
+        var pre = FlashExposure.solve(setup(5, 1 / 125.0, 1 / 200.0, false, -40), new FlashExposure.Preflash(dist, r, cos, w));
+        double overEv = Math.log(pre.power() / byDistance.power()) / Math.log(2);
+        assertTrue(Math.abs(overEv) < 0.3, "subject off by " + overEv + " EV");
+    }
+
+    @Test
+    void blockAtTheLensDoesNotDarkenTheSubject() {
+        double[] dist = {2, 2, 2, 2, 0.5}, r = {1, 1, 1, 1, 1}, cos = {1, 1, 1, 1, 0.8}, w = {1, 1, 1, 1, 1};
+        var byDistance = FlashExposure.solve(setup(2, 1 / 125.0, 1 / 200.0, false, -40));
+        var pre = FlashExposure.solve(setup(2, 1 / 125.0, 1 / 200.0, false, -40), new FlashExposure.Preflash(dist, r, cos, w));
+        assertTrue(pre.power() > byDistance.power() * 0.8, "a near corner is capped, not averaged in");
+    }
+
+    @Test
+    void focusedAtInfinityFallsBackToTheAverage() {
+        double[] dist = {3, 3, 30, 30}, r = {1, 1, 1, 1}, cos = {1, 1, 1, 1}, w = {1, 1, 1, 1};
+        var pre = FlashExposure.solve(setup(1e9, 1 / 125.0, 1 / 200.0, false, -40), new FlashExposure.Preflash(dist, r, cos, w));
+        var at3 = FlashExposure.solve(setup(3, 1 / 125.0, 1 / 200.0, false, -40));
+        assertTrue(pre.power() > at3.power() * 1.9, "no distance to go by: the average, like a camera without it");
     }
 
     @Test
@@ -98,16 +132,26 @@ class FlashExposureTest {
     }
 
     @Test
-    void fillShareChangesGradually() {
-        assertEquals(1, FlashExposure.fillShare(5));
-        assertEquals(0.5, FlashExposure.fillShare(14));
-        assertEquals(Math.pow(2, -0.5), FlashExposure.fillShare(10), 1e-9, "half a stop where the old switch was");
-        double prev = 1;
-        for (double ev = 8; ev <= 12; ev += 0.25) {
-            double s = FlashExposure.fillShare(ev);
-            assertTrue(s <= prev && prev - s < 0.1, "no step at EV " + ev);
-            prev = s;
+    void flashAddsWhatTheAmbientLeavesMissing() {
+        assertEquals(1, FlashExposure.balance(0), 1e-9, "dark: the flash is the main light");
+        assertEquals(0.75, FlashExposure.balance(0.25), 1e-9, "two stops under: the flash gives the rest");
+        assertEquals(0.5, FlashExposure.balance(1), 1e-9, "ambient right: a fill a stop under");
+        assertEquals(0.5, FlashExposure.balance(4), 1e-9);
+        double prev = 2;
+        for (double a = 0; a <= 1.001; a += 0.05) {
+            double t = FlashExposure.balance(a);
+            assertTrue(t + a >= 0.99 && t + a <= 1.51, "subject total at ambient " + a + ": " + (t + a));
+            assertTrue(Math.abs(t - prev) < 0.1 || prev == 2, "no step at " + a);
+            prev = t;
         }
+    }
+
+    @Test
+    void ambientExposureLowersTheFlash() {
+        var dark = FlashExposure.solve(setup(3, 1 / 60.0, 1 / 200.0, false, -40));
+        var lit = FlashExposure.solve(setup(3, 1 / 60.0, 1 / 200.0, false, 0));
+        assertEquals(0.5, lit.power() / dark.power(), 1e-6, "the ambient is already right: fill");
+        assertTrue(dark.share() > 0.99 && Math.abs(lit.share() - 1 / 3.0) < 1e-6, "flash share " + lit.share());
     }
 
     @Test

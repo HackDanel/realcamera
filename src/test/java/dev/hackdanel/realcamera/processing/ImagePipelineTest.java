@@ -267,6 +267,28 @@ class ImagePipelineTest {
         }
     }
 
+    /** By torchlight the flash keeps its own colour: the ambient light is tinted against it, the flash stays neutral. */
+    @Test
+    void flashKeepsItsColourByTorchlight() {
+        int w = 8, h = 8;
+        float[] depth = new float[w * h], light = new float[w * h];
+        for (int i = 0; i < depth.length; i++) depth[i] = (i % w) < w / 2 ? 1.5f : 10_000f; // right half: sky
+        java.util.Arrays.fill(light, 0.05f);
+        float[] grey = new float[w * h * 3];
+        java.util.Arrays.fill(grey, 0.02f);
+        double[] tint = ImagePipeline.ambientTint(1900);
+        assertTrue(tint[0] > 1.5 && tint[2] < 0.1, "torchlight is orange against flash light");
+        var extras = ImageParams.NO_EXTRAS.withFlash(2.0, 1).withAmbientTint(tint);
+        float[] out = ImagePipeline.developSensor(grey, depth, light, w, h, ImageParams.neutral().withExtras(extras));
+        int lit = (4 * w + 1) * 3, sky = (4 * w + 6) * 3;
+        assertEquals(0.02 * tint[0], out[sky], 1e-4, "ambient red");
+        assertEquals(0.02 * tint[2], out[sky + 2], 1e-4, "ambient blue");
+        double flash = 0.02 / 0.05 * 2.0 / (1.5 * 1.5); // albedo 0.4 x E(1.5 m), neutral
+        assertEquals(flash, out[lit] - out[sky], 1e-4, "flash red");
+        assertEquals(flash, out[lit + 1] - out[sky + 1], 1e-4, "flash green");
+        assertEquals(flash, out[lit + 2] - out[sky + 2], 1e-4, "flash blue");
+    }
+
     @Test
     void graduatedNdDimsTheFlashToo() {
         int w = 20, h = 40;

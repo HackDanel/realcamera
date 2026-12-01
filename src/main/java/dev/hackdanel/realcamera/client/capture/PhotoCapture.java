@@ -1028,7 +1028,7 @@ public final class PhotoCapture {
                 contrastK = ev >= 0 ? 1 - 0.05 * Math.min(ev, latOver) : 1 - 0.06 * Math.min(-ev, latUnder + 1);
             }
             // film is balanced for daylight (or tungsten for "T" stocks) and cannot auto white-balance
-            double[] wb = ImagePipeline.whiteBalance(s.sceneK(), film.name().endsWith("T") ? 3200 : 5500);
+            double[] wb = ImagePipeline.whiteBalance(neutralK(s.sceneK(), s.extras()), film.name().endsWith("T") ? 3200 : 5500);
             var look = film.look();
             var sn = digital.sensor();
             double[] drift = film.reciprocityTint(seconds < 0 ? 1 : seconds);
@@ -1091,9 +1091,9 @@ public final class PhotoCapture {
             case CameraSettings.WB_TUNGSTEN -> 3200;
             case CameraSettings.WB_FLUORESCENT -> 4000;
             case CameraSettings.WB_KELVIN -> settings.kelvin();
-            default -> sceneK * 0.7 + 5500 * 0.3; // auto keeps a little of the light's mood
+            default -> autoWbK(sceneK, extras.flashShare());
         };
-        double[] wb = ImagePipeline.whiteBalance(sceneK, settingK);
+        double[] wb = ImagePipeline.whiteBalance(neutralK(sceneK, extras), settingK);
         var optics = chain.lens().optics();
         // uncorrected optics: corrections are applied after the RAW is taken (ImagePipeline.correctLens)
         // a lens made for a bigger format only shows the middle of its image on a smaller sensor (a full-frame lens
@@ -1129,6 +1129,25 @@ public final class PhotoCapture {
                         profile == null ? 1 : profile.tintG(), profile == null ? 1 : profile.tintB(),
                         profile == null ? 0 : profile.shadowLift()),
                 extras, System.nanoTime());
+    }
+
+    /**
+     * Auto white balance: it keeps a little of the light's mood, and leans to the flash's colour by the share of the
+     * subject's light the flash gives (cameras know their flash fired): a flash portrait by torchlight comes out with
+     * a neutral face before an orange room, not orange all over. Mixed in mireds, as colour filters add.
+     */
+    /**
+     * The light the frame's neutral stands for: the scene's light, or with the own flash the flash's (the ambient light
+     * is then tinted against it, {@link ImagePipeline#ambientTint}).
+     */
+    private static double neutralK(double sceneK, ImageParams.Extras extras) {
+        return extras.ambientTint() != null ? ImagePipeline.FLASH_K : sceneK;
+    }
+
+    static double autoWbK(double sceneK, double flashShare) {
+        double ambient = sceneK * 0.7 + 5500 * 0.3;
+        double s = Math.max(0, Math.min(1, flashShare));
+        return 1e6 / ((1 - s) * 1e6 / ambient + s * 1e6 / ImagePipeline.FLASH_K);
     }
 
     /**

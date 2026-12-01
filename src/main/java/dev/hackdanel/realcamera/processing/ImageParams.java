@@ -26,51 +26,69 @@ public record ImageParams(Sensor sensor, Focus focus, Lens lens, Motion motion, 
      * @param starPoints cross-screen filter: rays per bright point (4, 6, 8), 0 = none
      * @param ownFlash   per pixel, the own flash's light (beam, distance from the flash, angle of the surface, shadows)
      *                   in place of {@code flashAt1m / d²}, or null
+     * @param flashShare share of the subject's light from the own flash (0..1): auto white balance leans to the flash
+     * @param ambientTint colour of the scene's light against flash light (5500 K), per channel (G = 1), or null. With
+     *                   it, the frame is developed with flash light as the neutral (white balance from
+     *                   {@code ImagePipeline.FLASH_K}) and the ambient light tinted by this: before, the whole picture
+     *                   was balanced as if lit by the scene's light, so a flash in a torch-lit room took on the
+     *                   torches' orange
      */
     public record Extras(double flashAt1m, double flashTop, boolean cpl, double filterR, double filterG, double filterB,
                          double fog, double decenter, float[] dust, boolean flashRear, float[] otherFlash,
-                         double mist, double gndStops, int starPoints, float[] ownFlash) {
+                         double mist, double gndStops, int starPoints, float[] ownFlash, double flashShare,
+                         double[] ambientTint) {
         /** The camera's own flash: exposure at 1 m and the share of the frame (from the top) it lights. */
         public Extras withFlash(double at1m, double top) {
+            return withFlash(at1m, top, at1m > 0 ? 1 : 0);
+        }
+
+        /** The camera's own flash, with the share of the subject's light it gives. */
+        public Extras withFlash(double at1m, double top, double share) {
             return new Extras(at1m, top, cpl, filterR, filterG, filterB, fog, decenter, dust, flashRear, otherFlash,
-                    mist, gndStops, starPoints, ownFlash);
+                    mist, gndStops, starPoints, ownFlash, share, ambientTint);
+        }
+
+        /** Colour of the scene's light against flash light ({@link ImagePipeline#ambientTint}). */
+        public Extras withAmbientTint(double[] tint) {
+            return new Extras(flashAt1m, flashTop, cpl, filterR, filterG, filterB, fog, decenter, dust, flashRear,
+                    otherFlash, mist, gndStops, starPoints, ownFlash, flashShare, tint);
         }
 
         public Extras withRearCurtain(boolean rear) {
             return new Extras(flashAt1m, flashTop, cpl, filterR, filterG, filterB, fog, decenter, dust, rear, otherFlash,
-                    mist, gndStops, starPoints, ownFlash);
+                    mist, gndStops, starPoints, ownFlash, flashShare, ambientTint);
         }
 
         public Extras withOtherFlash(float[] light) {
             return new Extras(flashAt1m, flashTop, cpl, filterR, filterG, filterB, fog, decenter, dust, flashRear, light,
-                    mist, gndStops, starPoints, ownFlash);
+                    mist, gndStops, starPoints, ownFlash, flashShare, ambientTint);
         }
 
         public Extras withPolariser(boolean on) {
             return new Extras(flashAt1m, flashTop, on, filterR, filterG, filterB, fog, decenter, dust, flashRear,
-                    otherFlash, mist, gndStops, starPoints, ownFlash);
+                    otherFlash, mist, gndStops, starPoints, ownFlash, flashShare, ambientTint);
         }
 
         public Extras withColourFilter(double r, double g, double b) {
             return new Extras(flashAt1m, flashTop, cpl, r, g, b, fog, decenter, dust, flashRear, otherFlash,
-                    mist, gndStops, starPoints, ownFlash);
+                    mist, gndStops, starPoints, ownFlash, flashShare, ambientTint);
         }
 
         /** Condensation, a knocked element and sensor dust. */
         public Extras withWear(double fogAmount, double decentred, float[] spots) {
             return new Extras(flashAt1m, flashTop, cpl, filterR, filterG, filterB, fogAmount, decentred, spots, flashRear,
-                    otherFlash, mist, gndStops, starPoints, ownFlash);
+                    otherFlash, mist, gndStops, starPoints, ownFlash, flashShare, ambientTint);
         }
 
         public Extras withFilterEffects(double mist, double gndStops, int starPoints) {
             return new Extras(flashAt1m, flashTop, cpl, filterR, filterG, filterB, fog, decenter, dust, flashRear, otherFlash,
-                    mist, gndStops, starPoints, ownFlash);
+                    mist, gndStops, starPoints, ownFlash, flashShare, ambientTint);
         }
 
         /** The own flash computed per pixel ({@code FlashLight}); the curtain still applies. */
         public Extras withOwnFlash(float[] light) {
             return new Extras(flashAt1m, flashTop, cpl, filterR, filterG, filterB, fog, decenter, dust, flashRear, otherFlash,
-                    mist, gndStops, starPoints, light);
+                    mist, gndStops, starPoints, light, flashShare, ambientTint);
         }
 
         /** Any flash light at all in this exposure. */
@@ -79,7 +97,8 @@ public record ImageParams(Sensor sensor, Focus focus, Lens lens, Motion motion, 
         }
     }
 
-    public static final Extras NO_EXTRAS = new Extras(0, 1, false, 1, 1, 1, 0, 0, new float[0], false, null, 0, 0, 0, null);
+    public static final Extras NO_EXTRAS = new Extras(0, 1, false, 1, 1, 1, 0, 0, new float[0], false, null, 0, 0, 0, null, 0,
+            null);
 
     /**
      * @param exposureEv      exposure error: + brightens (over-exposure), - darkens

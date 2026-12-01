@@ -28,10 +28,11 @@ public final class FlashExposure {
      * @param hss         the flash can do high-speed sync
      * @param lightLossEv light lost in filters (the flash passes them like the ambient light)
      * @param compEv      flash exposure compensation
-     * @param meteredEv   ambient EV the camera metered (bright light: fill flash)
+     * @param ambientEv   what the ambient light alone gives the metered area with this exposure, against a correct
+     *                    exposure (0 = correct, -3 = three stops under): the flash only adds what is missing
      */
     public record Setup(double gn, double iso, double fNumber, double subjectM, double seconds, double syncS,
-                        boolean hss, double lightLossEv, double compEv, double meteredEv) {
+                        boolean hss, double lightLossEv, double compEv, double ambientEv) {
     }
 
     /**
@@ -39,9 +40,10 @@ public final class FlashExposure {
      * @param power     share of full power fired (1/128..1)
      * @param emittedGn guide number really given (what other players see)
      * @param top       share of the frame, from the top, the flash lights (the rest is shaded by the curtain)
+     * @param share     share of the subject's light that comes from the flash (0..1; auto white balance follows it)
      */
-    public record Result(double at1m, double power, double emittedGn, double top) {
-        public static final Result NONE = new Result(0, 0, 0, 1);
+    public record Result(double at1m, double power, double emittedGn, double top, double share) {
+        public static final Result NONE = new Result(0, 0, 0, 1, 0);
     }
 
     /**
@@ -50,16 +52,33 @@ public final class FlashExposure {
      * cells that see only sky: they return nothing).
      */
     public record Preflash(double[] distM, double[] reflectance, double[] cosAxis, double[] weight) {
-        /** Light the cells reflect back at full power, averaged with the weights (at 1 m: 1); NaN if no cell counts. */
-        double returned() {
-            double sum = 0, ws = 0;
+        /**
+         * Light the subject reflects back at full power (at 1 m: 1), or NaN if no cell counts. A plain average let the
+         * far background, which hardly returns any of the flash, drag the reading down: TTL then fired up to four
+         * stops too much and burnt the subject out. Like E-TTL II and i-TTL with the lens's distance information, each
+         * cell counts by how close its return is to what a subject at the focus distance would send back (a cell two
+         * stops off counts 1/16), and nothing counts brighter than four times that (a block right at the lens in a
+         * corner). With nothing near the focus distance (focused at infinity) it is the plain average again.
+         */
+        double returned(double subjectM) {
+            double expected = 1 / Math.pow(Math.max(0.5, subjectM), 2);
+            double sum = 0, ws = 0, plain = 0, plainW = 0;
+            boolean near = false;
             for (int i = 0; i < weight.length; i++) {
                 if (weight[i] <= 0) continue;
                 double d = Math.max(0.5, distM[i]);
-                sum += weight[i] * reflectance[i] * cone(cosAxis[i]) / (d * d);
-                ws += weight[i];
+                double r = reflectance[i] * cone(cosAxis[i]) / (d * d);
+                plain += weight[i] * r;
+                plainW += weight[i];
+                if (!(r > 0) || !(expected > 0)) continue;
+                double off = Math.abs(Math.log(r / expected)) / Math.log(2);
+                near |= off <= 2;
+                double g = weight[i] * Math.pow(2, -off * off);
+                sum += g * Math.min(r, 4 * expected);
+                ws += g;
             }
-            return ws > 0 ? sum / ws : Double.NaN;
+            if (plainW <= 0) return Double.NaN;
+            return near && ws > 0 ? sum / ws : plain / plainW;
         }
     }
 
@@ -77,14 +96,17 @@ public final class FlashExposure {
         double gnIso = s.gn() * Math.sqrt(s.iso() / 100);
         double efficiency = Math.pow(2, -s.lightLossEv()) * hssEfficiency(s.seconds(), s.syncS(), s.hss());
         double atOneM = Math.pow(gnIso / s.fNumber(), 2) * efficiency;
-        double returned = pre == null ? Double.NaN : pre.returned();
+        double returned = pre == null ? Double.NaN : pre.returned(s.subjectM());
         double d = Math.max(0.5, s.subjectM());
-        // at the subject (or over the metered area) at full power
+        // at the subject at full power
         double full = Double.isNaN(returned) ? atOneM / (d * d) : atOneM * returned;
-        double target = Math.pow(2, s.compEv()) * fillShare(s.meteredEv());
+        double ambient = Math.pow(2, s.ambientEv());
+        double target = Math.pow(2, s.compEv()) * balance(ambient);
         double power = Math.max(MIN_POWER, Math.min(1, target / full));
         double at1m = power * Math.pow(gnIso / s.fNumber(), 2) * efficiency;
-        return new Result(at1m, power, s.gn() * Math.sqrt(power), curtainTop(s.seconds(), s.syncS(), s.hss()));
+        double given = power * full;
+        return new Result(at1m, power, s.gn() * Math.sqrt(power), curtainTop(s.seconds(), s.syncS(), s.hss()),
+                given / (given + ambient));
     }
 
     /**
@@ -101,12 +123,16 @@ public final class FlashExposure {
     }
 
     /**
-     * Balanced fill flash: in bright light the flash only opens the shadows, so TTL aims a stop lower; in the dark it
-     * is the main light. The change is gradual from EV 9 to EV 11 (the old switch sat at EV 10).
+     * Balanced flash (i-TTL BL, E-TTL auto fill reduction): the subject is lit by the ambient light and the flash
+     * together, so the flash gives only what the ambient leaves missing ({@code ambient} = the ambient exposure of the
+     * subject, 1 = correct). Where the ambient alone is about right, the flash is a fill a stop under it: it opens the
+     * shadows and the subject comes out about half a stop brighter, as with a real camera. In the dark it is the main
+     * light. Before, the flash always aimed at a full exposure in the dark, on top of an ambient exposure the program
+     * had already made correct with a slow shutter or a high ISO: a stop over.
      */
-    public static double fillShare(double meteredEv) {
-        double t = Math.max(0, Math.min(1, (meteredEv - 9) / 2));
-        return Math.pow(2, -t);
+    public static double balance(double ambient) {
+        double a = Math.max(0, ambient);
+        return Math.max(1 - a, 0.5 * Math.min(1, a));
     }
 
     /**

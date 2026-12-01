@@ -606,6 +606,9 @@ public final class Viewfinder {
         return Optics.handheldLimit(Optics.focal35(focal(), sensor().cropFactor()), stab);
     }
 
+    /** Highest Auto ISO with the flash on. */
+    private static final double FLASH_AUTO_ISO_MAX = 400;
+
     /** A flash will fire with this exposure: wanted by the flash mode, present, and the shutter type allows it. */
     private static boolean flashWanted() {
         int mode = settings.flashMode();
@@ -714,6 +717,11 @@ public final class Viewfinder {
         }
         double handheld = Optics.handheldLimit(Optics.focal35(f, sensor().cropFactor()), 0);
         int autoMin = stock != null ? filmBox : Math.max(isoMin, ExposureScales.nearestIso(sensor().baseIso()));
+        if (stock == null && flashWanted()) {
+            // Auto ISO with the flash on stays at ISO 400 or below, as on Canon bodies: at ISO 6400 even the flash's
+            // lowest power burns out a subject a few metres away (the flash is the main light, the room goes dark)
+            autoMax = Math.max(autoMin, Math.min(autoMax, ExposureScales.nearestIso(FLASH_AUTO_ISO_MAX)));
+        }
         return new Exposure.Limits(wide, narrow, fast, slow, isoMin, isoMax, autoMax, handheld, autoMin);
     }
 
@@ -1631,23 +1639,28 @@ public final class Viewfinder {
             dust[i * 3 + 2] = d.r();
         }
         // flash
-        double flashAt1m = 0, flashTop = 1;
+        double flashAt1m = 0, flashTop = 1, flashShare = 0;
         float gn = flashGn();
         emittedGn = 0;
         if (flashWanted() && flashReady()) {
             boolean hss = !parts.flash().isEmpty() && dev.hackdanel.realcamera.camera.Specs.flash(regs, parts.flash())
                     .map(f -> f.hss()).orElse(false);
+            // what the ambient light alone gives the metered area with this exposure (the flash adds what is missing)
+            double ambientEv = meteredEv - lightLossEv() - Exposure.cameraEv(exposure.fNumber(), seconds, exposure.iso());
             var flash = FlashExposure.solve(new FlashExposure.Setup(gn, exposure.iso(), exposure.fNumber(),
-                    focusDistance, seconds, flashSyncS(), hss, lightLossEv(), settings.flashComp() / 3.0, meteredEv),
+                    focusDistance, seconds, flashSyncS(), hss, lightLossEv(), settings.flashComp() / 3.0, ambientEv),
                     preflash);
             flashAt1m = flash.at1m();
+            flashShare = flash.share();
             flashTop = flash.top();
             emittedGn = (float) flash.emittedGn();
             double power = flash.power();
             double recycle = dev.hackdanel.realcamera.camera.Specs.flash(regs, parts.flash()).map(f -> f.recycleS()).orElse(3f);
             flashReadyMs = System.currentTimeMillis() + (long) (recycle * 1000 * Math.max(0.1, power));
         }
-        var extras = ImageParams.NO_EXTRAS.withFlash(flashAt1m, flashTop).withPolariser(cpl).withColourFilter(fr, fg, fb)
+        var extras = ImageParams.NO_EXTRAS.withFlash(flashAt1m, flashTop, flashShare)
+                .withAmbientTint(flashAt1m > 0 ? dev.hackdanel.realcamera.processing.ImagePipeline.ambientTint(meteredK) : null)
+                .withPolariser(cpl).withColourFilter(fr, fg, fb)
                 .withWear(Math.min(1, fog), decenter, dust)
                 .withRearCurtain(settings.flashMode() == CameraSettings.FLASH_REAR);
         if (filter != null) {

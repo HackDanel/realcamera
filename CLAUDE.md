@@ -203,7 +203,14 @@ dispatched via `ClientBridge.handlePayload`.
    not matter. `PhotoCapture.remoteFlash` adds other photographers' flashes to an open exposure as a per-pixel light
    grid with shadows (`ImageParams.Extras.otherFlash`).
    Own flash: the maths is `optics/FlashExposure` (TTL from a pre-flash over the 9x6 meter grid with surface angles,
-   HSS, curtain, AUTO when the program speed is slower than the handheld limit, gradual fill above EV 9); the light per
+   each cell weighted by how close its return is to a subject at the focus distance — a plain average let the far
+   background burn the subject out by 1-4 EV; HSS, curtain, AUTO when the program speed is slower than the handheld
+   limit; balanced: the flash gives what the ambient exposure leaves missing, a fill a stop under when the ambient is
+   right). Colour: with the own flash the frame's neutral is flash light (`ImagePipeline.FLASH_K`, WB from it), the
+   ambient is tinted against it (`ambientTint`, stage "ambient colour"), auto WB leans to the flash by its share of the
+   subject's light (`PhotoCapture.autoWbK`): a torch-lit room stays orange, the flash-lit face does not. Auto ISO stays
+   at 400 or below while the flash is wanted (`Viewfinder.limits`; at ISO 6400 even 1/128 power burnt a subject at 3 m).
+   `-Pautotest=flash` shoots only the flash scenes of stage 3 (night portrait before a far background, torch-lit room). The light per
    pixel is `processing/FlashLight` (10 cm above the lens, beam cone shared with remote flashes, real distance, Lambert
    with the axis normal from `VoxelLight.View.axisNormal`), shadows from shadow rays on the ray grid
    (`PhotoCapture.ownFlashShadow`, not applied to pixels nearer than the ray surface). The flash stage runs before the

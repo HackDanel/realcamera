@@ -153,6 +153,10 @@ public final class ImagePipeline {
             new SensorStage("filter", f -> filterTransmission(f.img, f.extras())),
             // the flash light is added before the exposure (scaled back by it), so it reads the surface colour from
             // the frame itself without a copy, and the filters below dim it like any other light through the lens
+            // with the own flash the frame is developed with flash light as the neutral: the ambient light gets its
+            // colour against it
+            new SensorStage("ambient colour", f -> f.extras().ambientTint() != null,
+                    f -> tintAmbient(f.img, f.extras().ambientTint())),
             new SensorStage("flash", f -> f.extras().anyFlash() && f.depth != null, ImagePipeline::addFlash),
             new SensorStage("exposure", f -> {
                 expose(f.img, f.p.sensor().exposureEv());
@@ -368,7 +372,9 @@ public final class ImagePipeline {
     /**
      * Flash light: E(d) = flashAt1m / d² relative to a correct exposure, applied to the surface colour
      * (pixel brightness divided by the light the game lit it with). Rows below the curtain edge (when
-     * shooting faster than the sync speed) get no flash. Other photographers' flashes ({@code otherFlash}) come
+     * shooting faster than the sync speed) get no flash. With {@code ambientTint} the frame is already tinted to the
+     * scene's light against the flash's: the albedo is read without it, so the flash light stays neutral.
+     * Other photographers' flashes ({@code otherFlash}) come
      * already computed per pixel and light the whole frame. The light is multiplied by {@code scale} (1 / the
      * exposure multiplier when added before the exposure). {@code img} may be {@code raw} itself: each value is
      * read before it is changed.
@@ -378,6 +384,8 @@ public final class ImagePipeline {
         int lastRow = x.flashAt1m() > 0 ? (int) Math.round(h * Math.max(0, Math.min(1, x.flashTop()))) : 0;
         float[] other = x.otherFlash() != null && x.otherFlash().length == w * h ? x.otherFlash() : null;
         float[] own = x.ownFlash() != null && x.ownFlash().length == w * h ? x.ownFlash() : null;
+        double[] t = x.ambientTint() != null && x.ambientTint().length == 3 ? x.ambientTint() : new double[]{1, 1, 1};
+        float[] tint = {(float) t[0], (float) t[1], (float) t[2]}; // the frame is already tinted: undone for the albedo
         java.util.stream.IntStream.range(0, other == null ? lastRow : h).parallel().forEach(y -> {
             for (int px = 0; px < w; px++) {
                 int i = y * w + px;
@@ -393,7 +401,7 @@ public final class ImagePipeline {
                 float lit = light == null ? 0.5f : Math.max(0.04f, light[i]);
                 int j = i * 3;
                 for (int c = 0; c < 3; c++) {
-                    float albedo = Math.min(1.2f, raw[j + c] / lit);
+                    float albedo = Math.min(1.2f, raw[j + c] / (lit * tint[c]));
                     img[j + c] += (float) (albedo * e);
                 }
             }
@@ -1645,6 +1653,30 @@ public final class ImagePipeline {
         g = Math.max(1, Math.min(255, g));
         b = Math.max(1, Math.min(255, b));
         return new double[]{r / g, 1, b / g};
+    }
+
+    /** Colour temperature of flash light. */
+    public static final double FLASH_K = 5500;
+
+    /**
+     * Colour of a scene's light (sceneK) against flash light, per channel (G = 1). With the flash's own light, the
+     * frame is developed with flash light as the neutral ({@code whiteBalance(FLASH_K, setting)}) and the ambient
+     * light multiplied by this: by day nearly 1, by torchlight orange, so a flash portrait by a torch has a neutral
+     * face before an orange room. (Tinting the flash instead would push its blue channel past the sensor's clip.)
+     */
+    public static double[] ambientTint(double sceneK) {
+        double[] scene = kelvinRgb(sceneK), flash = kelvinRgb(FLASH_K);
+        return new double[]{scene[0] / flash[0], 1, scene[2] / flash[2]};
+    }
+
+    /** Tints the ambient light of the frame by {@link #ambientTint} (the flash is added after, untinted). */
+    static void tintAmbient(float[] img, double[] tint) {
+        float r = (float) tint[0], g = (float) tint[1], b = (float) tint[2];
+        java.util.stream.IntStream.range(0, img.length / 3).parallel().forEach(i -> {
+            img[i * 3] *= r;
+            img[i * 3 + 1] *= g;
+            img[i * 3 + 2] *= b;
+        });
     }
 
     /**
