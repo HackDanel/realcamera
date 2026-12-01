@@ -875,16 +875,17 @@ public final class PhotoCapture {
                     for (int i = y * w * 3, end = i + w * 3; i < end; i++) img[i] *= relight;
                 });
             }
+            timer.mark("relight");
             // each part of the picture at its real light: shade and rooms darker, the sunlit part brighter than the
             // game's flat light curve drew them (a shader pack draws its own shading: left alone)
             float[] shade = null;
             if (!pack && evGrid != null && lightGrid != null) {
                 float[] fac = ShadeMap.factors(evGrid, lightGrid, s.sceneEv(), s.gameLight());
                 shade = DepthUpsampler.upsample(fac, gw, gh, guide, w, h);
+                timer.mark("shade grid");
                 // near the camera per pixel from the world's light levels, as the electronic finder shows it; the
                 // light curve too (the flash reads the surface colour from it): the grid blurs both over a few blocks
                 if (frame.voxels() != null) {
-                    timer.mark("relight");
                     int lit = frame.voxels().shade(seen, w, h, s.sceneEv(), s.gameLight(), shade, light);
                     RealCamera.LOGGER.debug("Voxel light: {} of {} pixels", lit, w * h);
                     timer.mark("voxel light");
@@ -899,7 +900,7 @@ public final class PhotoCapture {
                     }
                 });
             }
-            timer.mark("relight and shade");
+            timer.mark("shade");
             // lamps and flames back to their real brightness (the game drew them no brighter than white), before the
             // depth of field spreads them into bokeh discs
             int raised = LightSources.restore(img, gpu ? emitters : null, s.sceneEv(), relight); // found from that depth

@@ -172,11 +172,17 @@ public record CameraBodySpec(
         }
     }
 
-    private static final Codec<AfPoints> AF_POINTS = RecordCodecBuilder.create(i -> i.group(
+    private static final Codec<AfPoints> AF_POINTS = RecordCodecBuilder.<AfPoints>create(i -> i.group(
             Codec.INT.listOf().fieldOf("rows").forGetter(AfPoints::rows),
             Codec.FLOAT.fieldOf("u").forGetter(AfPoints::u),
             Codec.FLOAT.fieldOf("v").forGetter(AfPoints::v)
-    ).apply(i, AfPoints::new));
+    ).apply(i, AfPoints::new)).validate((AfPoints p) ->
+            // an empty layout would leave the viewfinder without a selectable point
+            !p.rows().isEmpty() && p.rows().stream().allMatch(n -> n > 0)
+                    && p.u() >= 0 && p.u() <= 1 && p.v() >= 0 && p.v() <= 1
+                    ? com.mojang.serialization.DataResult.success(p)
+                    : com.mojang.serialization.DataResult.error(() -> "AF points need at least one row, each with at least "
+                            + "one point, and u/v within 0..1: " + p));
 
     /**
      * Autofocus: speed multiplier, lowest scene EV it still locks at, subject detection class, AF point layout

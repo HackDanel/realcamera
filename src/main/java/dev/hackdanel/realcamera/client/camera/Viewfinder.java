@@ -536,13 +536,13 @@ public final class Viewfinder {
         updateFocus(mc);
         if (aebLeft > 0) {
             focusDistance = aebFocus; // the bracket keeps the focus of its first frame
-            if (System.currentTimeMillis() >= nextAebMs && PhotoCapture.canAccept()) {
+            if (System.currentTimeMillis() >= nextAebMs && PhotoCapture.canAccept() && bufferRoom()) {
                 fireBracket(mc);
             }
         }
         if (focusShiftLeft > 0) {
             focusDistance = shiftDistance; // the series drives the focus, not the AF or the ring
-            if (System.currentTimeMillis() >= nextShiftMs && PhotoCapture.canAccept()) {
+            if (System.currentTimeMillis() >= nextShiftMs && PhotoCapture.canAccept() && bufferRoom()) {
                 fireShift(mc);
             }
         }
@@ -565,9 +565,10 @@ public final class Viewfinder {
             PhotoCapture.stopBulb();
             bulbStartMs = -1;
         }
-        // continuous drive: keep firing while held
+        // continuous drive: keep firing while held (not during a series: it paces its own frames)
         if (attackDown && isBurst() && afState != AF_SEARCHING && System.currentTimeMillis() >= nextBurstMs
-                && !shootWhenFocused && attackWasDown && PhotoCapture.canAccept()) {
+                && !shootWhenFocused && attackWasDown && aebLeft == 0 && focusShiftLeft == 0
+                && PhotoCapture.canAccept() && cannotShoot(mc) == null) {
             fire(mc);
         }
         attackWasDown = attackDown;
@@ -1303,22 +1304,12 @@ public final class Viewfinder {
             endBracket(); // and an exposure bracket
             return;
         }
-        ItemStack cam = camera();
-        if (!CameraHelper.canFire(mc.level.registryAccess(), cam)) {
-            player.displayClientMessage(Component.translatable("message.realcamera.battery_empty"), true);
+        String why = cannotShoot(mc);
+        if (why != null) {
+            player.displayClientMessage(Component.translatable(why), true);
             return;
         }
-        boolean film = body().isFilm();
-        long left = CameraHelper.shotsLeft(mc.level.registryAccess(), cam);
-        if (left < 0) {
-            player.displayClientMessage(Component.translatable(film ? "message.realcamera.no_film" : "message.realcamera.no_card"), true);
-            return;
-        }
-        if (left == 0) {
-            player.displayClientMessage(Component.translatable(film ? "message.realcamera.film_end" : "message.realcamera.card_full"), true);
-            return;
-        }
-        if (!PhotoCapture.canAccept() || cameraBuffer() > body().shutter().bufferShots() - 1) {
+        if (!PhotoCapture.canAccept() || !bufferRoom()) {
             player.displayClientMessage(Component.translatable("message.realcamera.buffer_busy"), true);
             return;
         }
@@ -1341,6 +1332,43 @@ public final class Viewfinder {
         }
     }
 
+    /** Why the camera cannot take a frame now (battery, card or roll), as a message key; null if it can. */
+    @Nullable
+    private static String cannotShoot(Minecraft mc) {
+        ItemStack cam = camera();
+        if (!CameraHelper.canFire(mc.level.registryAccess(), cam)) return "message.realcamera.battery_empty";
+        boolean film = body().isFilm();
+        long left = CameraHelper.shotsLeft(mc.level.registryAccess(), cam);
+        if (left < 0) return film ? "message.realcamera.no_film" : "message.realcamera.no_card";
+        if (left == 0) return film ? "message.realcamera.film_end" : "message.realcamera.card_full";
+        return null;
+    }
+
+    /** The camera buffer has room for one more frame. */
+    private static boolean bufferRoom() {
+        return cameraBuffer() <= body().shutter().bufferShots() - 1;
+    }
+
+    /** Frames the card or roll still takes in the running series (the item only learns of a shot from the server). */
+    private static long seriesFramesLeft;
+
+    /** Battery, card/roll and frames left for the next frame of a series; tells the player why not. */
+    private static boolean seriesFrameAllowed(Minecraft mc) {
+        String why = cannotShoot(mc);
+        if (why == null && seriesFramesLeft <= 0) {
+            why = body().isFilm() ? "message.realcamera.film_end" : "message.realcamera.card_full";
+        }
+        if (why != null) {
+            mc.player.displayClientMessage(Component.translatable(why), true);
+            return false;
+        }
+        return true;
+    }
+
+    private static boolean bulbSet() {
+        return settings.mode() == CameraSettings.MODE_M && settings.shutterIndex() >= ExposureScales.BULB_INDEX;
+    }
+
     // focus shift shooting (focus bracketing): a series stepping the focus from where it is towards infinity
     private static int focusShiftLeft, focusShiftTotal;
     private static float shiftDistance, shiftStart;
@@ -1350,11 +1378,12 @@ public final class Viewfinder {
     @Nullable
     public static String focusShiftLabel() {
         if (focusShiftLeft > 0) return "FS " + (focusShiftTotal - focusShiftLeft + 1) + "/" + focusShiftTotal;
-        return settings.focusShots() > 0 && !body().isFilm() ? "FS " + settings.focusShots() : null;
+        return settings.focusShots() > 0 && !body().isFilm() && !bulbSet() ? "FS " + settings.focusShots() : null;
     }
 
     private static void startFocusShift(Minecraft mc) {
         focusShiftTotal = focusShiftLeft = settings.focusShots();
+        seriesFramesLeft = CameraHelper.shotsLeft(Minecraft.getInstance().level.registryAccess(), camera());
         shiftStart = shiftDistance = focusDistance;
         nextShiftMs = 0;
         fireShift(mc);
@@ -1366,12 +1395,14 @@ public final class Viewfinder {
      */
     private static void fireShift(Minecraft mc) {
         focusDistance = shiftDistance;
-        Release r = prepare(mc);
+        Release r = seriesFrameAllowed(mc) ? prepare(mc) : null;
         if (r == null) {
             focusShiftLeft = 0;
+            focusDistance = shiftStart;
             return;
         }
         dispatch(mc, r);
+        seriesFramesLeft--;
         focusShiftLeft--;
         double coc = Optics.FF_COC_MM / sensor().cropFactor();
         double h = Optics.hyperfocalMm(focal(), r.shot().exposure().fNumber(), coc) / 1000;
@@ -1409,11 +1440,17 @@ public final class Viewfinder {
     @Nullable
     public static String bracketLabel() {
         if (aebLeft > 0) return "AEB " + (aebTotal - aebLeft + 1) + "/" + aebTotal;
-        return settings.aebShots() > 0 ? "AEB " + settings.aebShots() : null;
+        return settings.aebShots() > 0 && !bulbSet() ? "AEB " + aebFrames() : null;
+    }
+
+    /** Frames of a bracket: the setting clamped to what the camera does (2..5). */
+    private static int aebFrames() {
+        return Math.max(2, Math.min(5, settings.aebShots()));
     }
 
     private static void startBracket(Minecraft mc) {
-        aebTotal = aebLeft = Math.max(2, Math.min(5, settings.aebShots()));
+        aebTotal = aebLeft = aebFrames();
+        seriesFramesLeft = CameraHelper.shotsLeft(mc.level.registryAccess(), camera());
         aebFocus = focusDistance;
         nextAebMs = 0;
         fireBracket(mc);
@@ -1424,12 +1461,13 @@ public final class Viewfinder {
         bracketEv = Exposure.bracketOffsetEv(i, Math.max(1, Math.min(9, settings.aebStep())));
         solveExposure();
         focusDistance = aebFocus;
-        Release r = prepare(mc);
+        Release r = seriesFrameAllowed(mc) ? prepare(mc) : null;
         if (r == null) {
             endBracket();
             return;
         }
         dispatch(mc, r);
+        seriesFramesLeft--;
         aebLeft--;
         if (aebLeft <= 0) {
             endBracket();
@@ -1454,7 +1492,7 @@ public final class Viewfinder {
     /** Focus is done: start the timer (with the shot already composed) or fire now. */
     private static void release(Minecraft mc) {
         // no series on bulb: only the first frame is tied to the button, the later ones would never close
-        boolean bulb = settings.mode() == CameraSettings.MODE_M && settings.shutterIndex() >= ExposureScales.BULB_INDEX;
+        boolean bulb = bulbSet();
         if (settings.focusShots() > 0 && !body().isFilm() && !bulb) {
             startFocusShift(mc);
             return;
