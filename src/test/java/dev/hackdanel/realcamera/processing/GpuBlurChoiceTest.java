@@ -83,5 +83,8 @@ class GpuBlurChoiceTest {
         GpuBlur.disableGpu();
         assertEquals(List.of(false), saved);
         assertNull(GpuBlur.tryLayers(job()));
+        // picking the card still reaches it
+        GpuBlur.configure(GpuBlur.Mode.GPU, false, saved::add);
+        assertNotNull(GpuBlur.tryLayers(job()));
     }
 }

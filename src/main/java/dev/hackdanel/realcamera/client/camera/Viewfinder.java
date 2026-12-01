@@ -466,6 +466,7 @@ public final class Viewfinder {
         subject = null;
         magnified = false;
         bulbStartMs = -1;
+        preflash = null; // a reading from the last raise is another place: the focus distance until a fresh one
         active = true;
         attackWasDown = true; // ignore a click held from before raising the camera
         refreshChain();
@@ -473,6 +474,9 @@ public final class Viewfinder {
 
     private static void deactivate() {
         focusShiftLeft = 0;
+        aebLeft = 0; // a series cut short by lowering the camera must not resume at the next raise
+        bracketEv = 0;
+        preflash = null;
         shootWhenFocused = false;
         afState = AF_IDLE;
         hunting = false;
@@ -1449,11 +1453,13 @@ public final class Viewfinder {
 
     /** Focus is done: start the timer (with the shot already composed) or fire now. */
     private static void release(Minecraft mc) {
-        if (settings.focusShots() > 0 && !body().isFilm()) {
+        // no series on bulb: only the first frame is tied to the button, the later ones would never close
+        boolean bulb = settings.mode() == CameraSettings.MODE_M && settings.shutterIndex() >= ExposureScales.BULB_INDEX;
+        if (settings.focusShots() > 0 && !body().isFilm() && !bulb) {
             startFocusShift(mc);
             return;
         }
-        if (settings.aebShots() > 0) {
+        if (settings.aebShots() > 0 && !bulb) {
             startBracket(mc);
             return;
         }

@@ -38,8 +38,15 @@ public final class GpuLensBlur implements GpuBlur.Backend {
         GpuBlur.setBackend(INSTANCE);
     }
 
-    /** A render-thread step longer than this makes the game stutter: the card is too slow, Java does it instead. */
+    /**
+     * A render-thread step longer than this makes the game stutter. The setup step (compiling the programs, uploading
+     * the textures) is not timed; after {@link #SLOW_JOBS} jobs with a slow step AUTO switches to Java for good.
+     */
     private static final long SLOW_STEP_MS = 250;
+    private static final int SLOW_JOBS = 2;
+    private static int slowJobs;
+    /** Set when a timed step of the current job took longer than {@link #SLOW_STEP_MS}. */
+    private volatile boolean slowStep;
 
     /** GL objects of one job, kept between the render-thread steps. */
     private static final class Ctx {
@@ -60,8 +67,9 @@ public final class GpuLensBlur implements GpuBlur.Backend {
         if (broken) return null;
         Ctx ctx = new Ctx();
         renderMs = 0;
+        slowStep = false;
         try {
-            if (!step(() -> begin(ctx, job))) return null;
+            if (!step(() -> begin(ctx, job), false)) return null;
             // one layer per render-thread step: the game keeps drawing frames between them
             for (int k = job.levels() - 1; k >= 0; k--) {
                 if (!job.farUsed()[k]) continue;
@@ -96,6 +104,11 @@ public final class GpuLensBlur implements GpuBlur.Backend {
             }
             RealCamera.LOGGER.debug("GPU depth of field: {} layers, {}x{}, {} ms on the render thread", job.levels(),
                     ctx.w, ctx.h, renderMs);
+            if (slowStep && ++slowJobs >= SLOW_JOBS) {
+                RealCamera.LOGGER.warn("GPU depth of field: {} jobs with render-thread steps over {} ms, AUTO picks the CPU",
+                        slowJobs, SLOW_STEP_MS);
+                GpuBlur.disableGpu(); // AUTO only (the client config keeps it); the player can still pick the card
+            }
             return new GpuBlur.Result(bgOut, fgOut, behindOut, ctx.anyNear);
         } catch (Exception e) {
             if (!broken) fail(e.toString());
@@ -114,6 +127,10 @@ public final class GpuLensBlur implements GpuBlur.Backend {
 
     /** Runs a step on the render thread (directly when already on it) with the GL state saved and restored. */
     private <T> T step(Step<T> body) throws Exception {
+        return step(body, true);
+    }
+
+    private <T> T step(Step<T> body, boolean timed) throws Exception {
         java.util.function.Supplier<T> wrapped = () -> {
             if (broken) throw new IllegalStateException("disabled");
             long t0 = System.nanoTime();
@@ -131,10 +148,7 @@ public final class GpuLensBlur implements GpuBlur.Backend {
                 restoreState(saved);
                 long ms = (System.nanoTime() - t0) / 1_000_000;
                 renderMs += ms;
-                if (ms > SLOW_STEP_MS) {
-                    fail("a step took " + ms + " ms: the graphics card is slower than the CPU here");
-                    GpuBlur.disableGpu(); // for good (the client config keeps it), unless the player picks the card
-                }
+                if (timed && ms > SLOW_STEP_MS) slowStep = true;
             }
         };
         if (RenderSystem.isOnRenderThread()) return wrapped.get();

@@ -186,8 +186,10 @@ public final class PhotoCache {
             writeDisk(msg.id(), jpeg);
             completeWaiters(msg.id(), jpeg);
             var variants = printEntries.keySet().stream().filter(k -> k.photo().equals(msg.id())).toList();
+            // the plain texture only if something shows it (an ink variant or the editor's bytes alone need none)
+            boolean plain = entries.containsKey(msg.id());
             Util.ioPool().execute(() -> {
-                decodeAndUpload(msg.id(), 0, jpeg);
+                if (plain) decodeAndUpload(msg.id(), 0, jpeg);
                 variants.forEach(k -> decodeAndUpload(k.photo(), k.missingInks(), jpeg));
             });
         }

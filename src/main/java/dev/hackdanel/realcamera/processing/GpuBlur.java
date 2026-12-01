@@ -211,9 +211,11 @@ public final class GpuBlur {
         return decided;
     }
 
-    /** The card stopped working (a step too slow or an error): Java from now on, and AUTO remembers it. */
+    /**
+     * The card is too slow here (repeated long render-thread steps): AUTO picks Java from now on and remembers it.
+     * The backend stays, so a player who picks the card (mode GPU) still gets it.
+     */
     public static synchronized void disableGpu() {
-        backend = null;
         if (mode == Mode.AUTO && !Boolean.FALSE.equals(decided)) {
             decided = false;
             var l = onDecided;
