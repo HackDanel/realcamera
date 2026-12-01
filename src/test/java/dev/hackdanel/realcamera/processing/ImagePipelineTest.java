@@ -278,7 +278,7 @@ class ImagePipelineTest {
         java.util.Arrays.fill(grey, 0.02f);
         double[] tint = ImagePipeline.ambientTint(1900);
         assertTrue(tint[0] > 1.5 && tint[2] < 0.1, "torchlight is orange against flash light");
-        var extras = ImageParams.NO_EXTRAS.withFlash(2.0, 1).withAmbientTint(tint);
+        var extras = ImageParams.NO_EXTRAS.withFlash(2.0, 1, ImageParams.FlashHead.NONE.withShare(1).withAmbientTint(tint));
         float[] out = ImagePipeline.developSensor(grey, depth, light, w, h, ImageParams.neutral().withExtras(extras));
         int lit = (4 * w + 1) * 3, sky = (4 * w + 6) * 3;
         assertEquals(0.02 * tint[0], out[sky], 1e-4, "ambient red");
@@ -287,6 +287,29 @@ class ImagePipelineTest {
         assertEquals(flash, out[lit] - out[sky], 1e-4, "flash red");
         assertEquals(flash, out[lit + 1] - out[sky + 1], 1e-4, "flash green");
         assertEquals(flash, out[lit + 2] - out[sky + 2], 1e-4, "flash blue");
+    }
+
+    /** The flash reads the surface colour without the hue of the game's light map: a white surface stays white. */
+    @Test
+    void flashSeesThroughTheMoonlightHue() {
+        int w = 4, h = 4;
+        float[] depth = new float[w * h], light = new float[w * h];
+        java.util.Arrays.fill(depth, 2f);
+        java.util.Arrays.fill(light, 0.1f);
+        float[] hue = new float[w * h * 3];
+        float[] img = new float[w * h * 3];
+        for (int i = 0; i < w * h; i++) {
+            hue[i * 3] = 0.8f;
+            hue[i * 3 + 1] = 0.9f;
+            hue[i * 3 + 2] = 2.2f; // moonlight
+            for (int c = 0; c < 3; c++) img[i * 3 + c] = 0.05f * hue[i * 3 + c]; // a white wall drawn blue by the game
+        }
+        var extras = ImageParams.NO_EXTRAS.withFlash(4.0, 1).withLightColour(hue);
+        float[] out = ImagePipeline.developSensor(img.clone(), depth, light, w, h, ImageParams.neutral().withExtras(extras));
+        int j = (2 * w + 2) * 3;
+        double r = out[j] - img[j], b = out[j + 2] - img[j + 2];
+        assertEquals(r, b, 1e-4, "the flash light on it is neutral");
+        assertEquals(0.5, r, 1e-3, "albedo 0.5 x E(2 m) = 1");
     }
 
     @Test
@@ -348,6 +371,29 @@ class ImagePipelineTest {
         assertEquals(16, size[0]);
         assertEquals(8, size[1]);
         assertEquals(0x33, red(back[0]), 6);
+    }
+
+    @Test
+    void exifSaysWhetherTheFlashFired() {
+        var off = new ExifWriter.Data("SONY", "ILCE-7M4", "Sony", "FE 85mm F1.8", "Tester", "2026:11:05 12:00:00",
+                1 / 250.0, 1.8, 400, 85, 85, 3, 0, 5, false, 16, 8);
+        var on = new ExifWriter.Data("SONY", "ILCE-7M4", "Sony", "FE 85mm F1.8", "Tester", "2026:11:05 12:00:00",
+                1 / 250.0, 1.8, 400, 85, 85, 3, 0, 5, false, 16, 8, true);
+        assertEquals(0x10, flashTag(ExifWriter.tiff(off)));
+        assertEquals(0x09, flashTag(ExifWriter.tiff(on)));
+    }
+
+    /** Value of the EXIF Flash tag (0x9209, SHORT) in a TIFF block of either byte order. */
+    private static int flashTag(byte[] tiff) {
+        boolean le = tiff[0] == 'I';
+        for (int i = 8; i + 12 <= tiff.length; i += 2) {
+            int tag = le ? (tiff[i] & 255 | (tiff[i + 1] & 255) << 8) : ((tiff[i] & 255) << 8 | tiff[i + 1] & 255);
+            int type = le ? (tiff[i + 2] & 255) : (tiff[i + 3] & 255);
+            if (tag == 0x9209 && type == 3) {
+                return le ? (tiff[i + 8] & 255 | (tiff[i + 9] & 255) << 8) : ((tiff[i + 8] & 255) << 8 | tiff[i + 9] & 255);
+            }
+        }
+        return -1;
     }
 
     @Test

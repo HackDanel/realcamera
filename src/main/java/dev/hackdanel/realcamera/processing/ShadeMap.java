@@ -45,6 +45,35 @@ public final class ShadeMap {
         return 0.05 + 0.95 * f / (4 - 3 * f);
     }
 
+    /**
+     * Colour of the game's light map at these light levels (as {@code LightTexture} builds it in 1.21: block light
+     * warm, sky light blended from (darken, darken, 1) with 35% white, so moonlight is blue; the brightness option
+     * lifts it through 1 - (1 - x)^4; 4% grey), in linear light and divided by its luminance: the hue the game gave a
+     * surface's texture, without its brightness. The flash reads the surface colour as the picture over this, or a
+     * white shirt under the moon took the moon's blue into the flash light. Fills {@code out} (r, g, b).
+     *
+     * @param gamma the brightness option (0 moody .. 1 bright)
+     */
+    public static void levelGameColour(double sky, double block, double skyDarken, double gamma, double[] out) {
+        double skyF = Math.max(0, Math.min(15, sky)) / 15.0, blockF = Math.max(0, Math.min(15, block)) / 15.0;
+        double s = skyF / (4 - 3 * skyF) * (skyDarken * 0.95 + 0.05);
+        double b = blockF / (4 - 3 * blockF) * 1.5;
+        double[] c = {b, b * ((b * 0.6 + 0.4) * 0.6 + 0.4), b * (b * b * 0.6 + 0.4)};
+        double[] skyC = {skyDarken + (1 - skyDarken) * 0.35, skyDarken + (1 - skyDarken) * 0.35, 1};
+        double lift = Math.max(0, Math.min(1, gamma));
+        double lum = 0;
+        for (int i = 0; i < 3; i++) {
+            double v = c[i] + skyC[i] * s;
+            v = v * 0.96 + 0.75 * 0.04;
+            v = Math.max(0, Math.min(1, v));
+            v += (1 - Math.pow(1 - v, 4) - v) * lift;
+            v = Math.max(0, Math.min(1, v * 0.96 + 0.75 * 0.04));
+            out[i] = Math.pow(v, 2.2); // the light map multiplies the texture before the sRGB output
+        }
+        lum = 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2];
+        for (int i = 0; i < 3; i++) out[i] = lum > 1e-6 ? out[i] / lum : 1;
+    }
+
     /** Corrections of a grid of cells (EV and light curve per cell). */
     public static float[] factors(float[] ev, float[] gameLight, double refEv, double refGameLight) {
         float[] out = new float[ev.length];

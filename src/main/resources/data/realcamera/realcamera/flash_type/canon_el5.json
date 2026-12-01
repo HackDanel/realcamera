@@ -4,5 +4,7 @@
   "recycle_s": 1.2,
   "hss": true,
   "capacity": 350,
-  "model": "realcamera:item/flash/canon_el5"
+  "model": "realcamera:item/flash/canon_el5",
+  "zoom_min_mm": 24,
+  "zoom_max_mm": 200
 }

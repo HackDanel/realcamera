@@ -640,7 +640,8 @@ public final class PhotoCapture {
                 Vec3 p = rays.point((x + 0.5) * 2 / gw - 1, v, depth[c]);
                 Vec3 to = p.subtract(pos);
                 double d = Math.max(0.3, to.length());
-                if (d <= 0.4 || at1m * FlashExposure.cone(to.dot(axis) / d) / (d * d) < ImagePipeline.FLASH_FLOOR) continue;
+                if (d <= 0.4 || at1m * FlashExposure.cone(to.dot(axis) / d, s.extras().head().zoomMm()) / (d * d)
+                        < ImagePipeline.FLASH_FLOOR) continue;
                 Vec3 end = p.subtract(to.scale(0.3 / d));
                 if (level.clip(new net.minecraft.world.level.ClipContext(pos, end,
                         net.minecraft.world.level.ClipContext.Block.VISUAL, net.minecraft.world.level.ClipContext.Fluid.NONE,
@@ -660,7 +661,8 @@ public final class PhotoCapture {
         var box = dev.hackdanel.realcamera.client.render.LightVolume.box();
         if (pack || box == null || mc.level == null || System.nanoTime() - box.nanos() > 3_000_000_000L) return null;
         var model = new VoxelLight.Model(dev.hackdanel.realcamera.client.camera.SceneMeter.daylightEv(mc.level, 1f),
-                dev.hackdanel.realcamera.client.camera.SceneMeter.ambientEv(mc.level), mc.level.getSkyDarken(1f));
+                dev.hackdanel.realcamera.client.camera.SceneMeter.ambientEv(mc.level), mc.level.getSkyDarken(1f),
+                mc.options.gamma().get());
         return new VoxelLight(box.volume(), model, rays.view());
     }
 
@@ -852,8 +854,10 @@ public final class PhotoCapture {
                 }
                 var view = rays.view();
                 double fl = Math.sqrt(view.fx() * view.fx() + view.fy() * view.fy() + view.fz() * view.fz());
+                var head = params.extras().head();
                 float[] own = FlashLight.perPixel(seen, w, h, view, FlashLight.position(view, OWN_FLASH_ABOVE_M),
-                        new double[]{view.fx() / fl, view.fy() / fl, view.fz() / fl}, params.extras().flashAt1m(), shadow);
+                        new double[]{view.fx() / fl, view.fy() / fl, view.fz() / fl}, params.extras().flashAt1m(), shadow,
+                        head.zoomMm(), head.bounce());
                 params = params.withExtras(params.extras().withOwnFlash(own));
                 timer.mark("own flash");
             }
@@ -886,7 +890,19 @@ public final class PhotoCapture {
                 // near the camera per pixel from the world's light levels, as the electronic finder shows it; the
                 // light curve too (the flash reads the surface colour from it): the grid blurs both over a few blocks
                 if (frame.voxels() != null) {
-                    int lit = frame.voxels().shade(seen, w, h, s.sceneEv(), s.gameLight(), shade, light);
+                    // the hue of the game's light map too, for the flash's surface colour (beyond the box: sky light)
+                    float[] colour = null;
+                    if (params.extras().flashAt1m() > 0 || params.extras().otherFlash() != null) {
+                        colour = new float[w * h * 3];
+                        double[] sky = frame.voxels().model().skyColour();
+                        for (int i = 0; i < w * h; i++) {
+                            colour[i * 3] = (float) sky[0];
+                            colour[i * 3 + 1] = (float) sky[1];
+                            colour[i * 3 + 2] = (float) sky[2];
+                        }
+                    }
+                    int lit = frame.voxels().shade(seen, w, h, s.sceneEv(), s.gameLight(), shade, light, colour);
+                    if (colour != null) params = params.withExtras(params.extras().withLightColour(colour));
                     RealCamera.LOGGER.debug("Voxel light: {} of {} pixels", lit, w * h);
                     timer.mark("voxel light");
                 }
@@ -1194,7 +1210,8 @@ public final class PhotoCapture {
                 s.chain().exifLensModel(), artist, now.format(DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")),
                 nominalSeconds(s, seconds), ExposureScales.nominalAperture(s.exposure().apertureIdx()), nominalIso(s),
                 s.focal(), Optics.focal35(s.focal(), s.chain().sensor().cropFactor()), program,
-                s.settings().evComp() / 3.0, metering, s.settings().whiteBalance() != CameraSettings.WB_AUTO, w, h);
+                s.settings().evComp() / 3.0, metering, s.settings().whiteBalance() != CameraSettings.WB_AUTO, w, h,
+                s.extras().flashAt1m() > 0);
     }
 
     /** screenshots/realcamera/<date>/DSC0NNNN (extension added by the caller), like a camera's card folder. */

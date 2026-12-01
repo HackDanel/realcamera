@@ -399,6 +399,8 @@ public final class Stage3Autotest {
         // 8) night: flash on a subject, built-in flash above sync speed (curtain shadow)
         step("night", () -> server(p -> {
             cmd(p, "time set 18000");
+            // the tripod stands where the player is put: its camera filled the frame as a dark blur at the lens
+            cmd(p, "kill @e[type=realcamera:tripod]");
             cmd(p, "tp @s " + origin.getX() + " " + origin.getY() + " " + origin.getZ() + " 0 5");
             cmd(p, "summon minecraft:villager " + (origin.getX() + 1.5) + " " + origin.getY() + " " + (origin.getZ() + 4)
                     + " {NoAI:1b,Rotation:[180f,0f]}");
@@ -529,6 +531,22 @@ public final class Stage3Autotest {
                 c -> flashOn(c, "godox_v1"));
         raise();
         shoot("s3_08g_flash_torchlit_room");
+        lower();
+        // a small white room, no lamps: the flash comes back off the walls and fills the villager's shadow
+        step("white room", () -> server(p -> {
+            int x = origin.getX() + 30, y = origin.getY(), z = origin.getZ() - 14;
+            cmd(p, "fill " + (x - 3) + " " + (y - 1) + " " + (z - 2) + " " + (x + 3) + " " + (y + 4) + " " + (z + 5) + " minecraft:white_concrete");
+            cmd(p, "fill " + (x - 2) + " " + y + " " + (z - 1) + " " + (x + 2) + " " + (y + 3) + " " + (z + 4) + " minecraft:air");
+            cmd(p, "summon minecraft:villager " + (x + 0.5) + " " + y + " " + (z + 2.5) + " {NoAI:1b,Rotation:[180f,0f]}");
+            cmd(p, "tp @s " + (x + 0.5) + " " + y + " " + (z - 0.5) + " 0 8");
+        }), 60);
+        look(0, 8);
+        camera("sony_a7iv", "sony_fe_28_70_oss", null, null, s -> s.withMode(CameraSettings.MODE_M)
+                .withShutterIndex(ExposureScales.nearestShutter(1 / 125.0)).withApertureIndex(ExposureScales.nearestAperture(5.6))
+                .withIsoIndex(ExposureScales.nearestIso(400)).withFocal(28).withFlashMode(CameraSettings.FLASH_FILL),
+                c -> flashOn(c, "godox_v1"));
+        raise();
+        shoot("s3_08h_flash_white_room");
         lower();
     }
 

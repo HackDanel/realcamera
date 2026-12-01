@@ -309,7 +309,7 @@
   "realcamera.filter_type.realcamera.cpl_95": "Поляризационный 95 мм",
   "realcamera.grip_type.realcamera.sony_vg_c4em": "Sony VG-C4EM",
   "realcamera.grip_type.realcamera.nikon_mb_d16": "Nikon MB-D16",
-  "tooltip.realcamera.flash": "Ведущее число %s, перезарядка %s с",
+  "tooltip.realcamera.flash": "Ведущее число %1$s на %4$s мм (зум %3$s–%4$s мм), перезарядка %2$s с",
   "tooltip.realcamera.grip": "Вмещает ещё один %s",
   "tooltip.realcamera.filter.nd": "Нейтрально-серый: −%s EV, ⌀%s мм",
   "tooltip.realcamera.filter.cpl": "Поляризатор: глубже небо, −%s EV, ⌀%s мм",

@@ -33,4 +33,16 @@ class ShadeMapTest {
             assertEquals(1, back / f, 0.02);
         }
     }
+
+    @Test
+    void gameLightMapHue() {
+        double[] c = new double[3];
+        ShadeMap.levelGameColour(15, 0, 1, 0.5, c);
+        assertEquals(c[0], c[2], 0.05, "daylight: neutral");
+        ShadeMap.levelGameColour(15, 0, 0.2, 0.5, c);
+        assertTrue(c[2] > c[0] * 1.5, "moonlight is blue: " + c[0] + " / " + c[2]);
+        ShadeMap.levelGameColour(0, 12, 0.2, 0.5, c);
+        assertTrue(c[0] > c[2] * 1.3, "torchlight is warm: " + c[0] + " / " + c[2]);
+        assertEquals(1, 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2], 1e-9, "hue only, luminance 1");
+    }
 }

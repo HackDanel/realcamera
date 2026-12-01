@@ -210,8 +210,16 @@ dispatched via `ClientBridge.handlePayload`.
    ambient is tinted against it (`ambientTint`, stage "ambient colour"), auto WB leans to the flash by its share of the
    subject's light (`PhotoCapture.autoWbK`): a torch-lit room stays orange, the flash-lit face does not. Auto ISO stays
    at 400 or below while the flash is wanted (`Viewfinder.limits`; at ISO 6400 even 1/128 power burnt a subject at 3 m).
-   `-Pautotest=flash` shoots only the flash scenes of stage 3 (night portrait before a far background, torch-lit room). The light per
-   pixel is `processing/FlashLight` (10 cm above the lens, beam cone shared with remote flashes, real distance, Lambert
+   In P/A a front-curtain flash keeps the shutter at 1/60 or faster (rear curtain = slow sync). Zoom head: flash GN in
+   the JSON is the maker's at `zoom_max_mm`; the head follows the lens's 35 mm focal length within
+   `zoom_min_mm..zoom_max_mm` (`FlashExposure.gnAtZoom`, ~(z/max)^0.3; built-in flashes fixed at 28 mm) and its beam
+   covers that lens's frame (`cone(cos, zoomMm)`). Room bounce (`FlashExposure.bounce`, one-bounce integrating sphere
+   from the pre-flash cells within 16 m) is added everywhere alike, shadows too. The flash reads the surface colour
+   without the hue of the game's light map (`ShadeMap.levelGameColour`, vanilla LightTexture: moonlight blue,
+   torchlight warm; per pixel from `VoxelLight.shade(..., colour)` → `Extras.lightColour`). Own-flash settings ride
+   in `Extras.head` (`ImageParams.FlashHead`). `-Pautotest=flash` shoots only the flash scenes of stage 3 (night
+   portrait before a far background, torch-lit room, white room). The light per
+   pixel is `processing/FlashLight` (10 cm above the lens, beam cone, real distance, Lambert
    with the axis normal from `VoxelLight.View.axisNormal`), shadows from shadow rays on the ray grid
    (`PhotoCapture.ownFlashShadow`, not applied to pixels nearer than the ray surface). The flash stage runs before the
    exposure (light divided by the exposure multiplier, no frame copy), so GND and CPL dim it too.

@@ -59,6 +59,34 @@ class FlashLightTest {
     }
 
     @Test
+    void roomBounceFillsTheShadowsWithinTheRoom() {
+        int w = 10, h = 10;
+        float[] depth = new float[w * h];
+        java.util.Arrays.fill(depth, 2f);
+        depth[0] = 40f; // beyond the room
+        float[] shadow = new float[w * h];
+        java.util.Arrays.fill(shadow, 1);
+        shadow[44] = 0;
+        float[] e = FlashLight.perPixel(depth, w, h, VIEW, new double[]{0, 0, 0}, AXIS, 4, shadow, 35, 0.05);
+        assertEquals(0.2, e[44], 1e-6, "the shadow gets the room's light");
+        float[] direct = FlashLight.perPixel(depth, w, h, VIEW, new double[]{0, 0, 0}, AXIS, 4, shadow, 35, 0);
+        assertEquals(direct[45] + 0.2, e[45], 1e-5, "added to the direct light");
+        assertEquals(direct[0], e[0], 1e-6, "nothing comes back from 40 m");
+    }
+
+    @Test
+    void zoomedHeadNarrowsTheBeam() {
+        int w = 41, h = 27;
+        float[] depth = new float[w * h];
+        java.util.Arrays.fill(depth, 3f);
+        float[] wide = FlashLight.perPixel(depth, w, h, VIEW, new double[]{0, 0, 0}, AXIS, 9, null, 24, 0);
+        float[] tele = FlashLight.perPixel(depth, w, h, VIEW, new double[]{0, 0, 0}, AXIS, 9, null, 105, 0);
+        int centre = 13 * w + 20, side = 13 * w + 8; // about 30° off the axis
+        assertEquals(wide[centre], tele[centre], 1e-6);
+        assertTrue(tele[side] < wide[side] * 0.2, "105 mm beam misses 30° " + tele[side] + " vs " + wide[side]);
+    }
+
+    @Test
     void flashSitsAboveTheLens() {
         double[] p = FlashLight.position(VIEW, 0.1);
         assertEquals(0.1, p[1], 1e-9);

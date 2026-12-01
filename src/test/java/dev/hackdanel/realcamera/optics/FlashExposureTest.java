@@ -60,14 +60,17 @@ class FlashExposureTest {
     void preflashOfAnAverageWallMatchesTheDistance() {
         var byDistance = FlashExposure.solve(setup(3, 1 / 125.0, 1 / 200.0, false, -40));
         var byPreflash = FlashExposure.solve(setup(3, 1 / 125.0, 1 / 200.0, false, -40), wall(3, 1, 10, 0));
-        assertEquals(byDistance.power(), byPreflash.power(), 1e-9);
+        // the same, less what the room (the wall fills the view) sends back
+        assertEquals(byDistance.power(), byPreflash.power(), byDistance.power() * 0.1);
+        assertTrue(byPreflash.bounce() > 0 && byPreflash.power() < byDistance.power());
     }
 
     @Test
     void preflashReadsReflectanceLikeARealMeter() {
         var white = FlashExposure.solve(setup(3, 1 / 125.0, 1 / 200.0, false, -40), wall(3, 2, 10, 0));
         var dark = FlashExposure.solve(setup(3, 1 / 125.0, 1 / 200.0, false, -40), wall(3, 0.5, 10, 0));
-        assertEquals(4, dark.power() / white.power(), 1e-9, "a white wall gets two stops less than a dark one");
+        // and a white room sends a little more back
+        assertEquals(4, dark.power() / white.power(), 0.4, "a white wall gets two stops less than a dark one");
     }
 
     @Test
@@ -112,7 +115,7 @@ class FlashExposureTest {
         double[] dist = {3, 3, 30, 30}, r = {1, 1, 1, 1}, cos = {1, 1, 1, 1}, w = {1, 1, 1, 1};
         var pre = FlashExposure.solve(setup(1e9, 1 / 125.0, 1 / 200.0, false, -40), new FlashExposure.Preflash(dist, r, cos, w));
         var at3 = FlashExposure.solve(setup(3, 1 / 125.0, 1 / 200.0, false, -40));
-        assertTrue(pre.power() > at3.power() * 1.9, "no distance to go by: the average, like a camera without it");
+        assertTrue(pre.power() > at3.power() * 1.7, "no distance to go by: the average, like a camera without it");
     }
 
     @Test
@@ -152,6 +155,46 @@ class FlashExposureTest {
         var lit = FlashExposure.solve(setup(3, 1 / 60.0, 1 / 200.0, false, 0));
         assertEquals(0.5, lit.power() / dark.power(), 1e-6, "the ambient is already right: fill");
         assertTrue(dark.share() > 0.99 && Math.abs(lit.share() - 1 / 3.0) < 1e-6, "flash share " + lit.share());
+    }
+
+    @Test
+    void zoomHeadReachesFartherOnLongerLenses() {
+        // Canon EL-5 class: GN 60 at 200 mm, about 36 at 35 mm and 28 at 24 mm
+        assertEquals(60, FlashExposure.gnAtZoom(60, 24, 200, 200), 1e-9);
+        assertEquals(36, FlashExposure.gnAtZoom(60, 24, 200, 35), 2);
+        assertEquals(31, FlashExposure.gnAtZoom(60, 24, 200, 24), 3);
+        assertEquals(FlashExposure.gnAtZoom(60, 24, 200, 24), FlashExposure.gnAtZoom(60, 24, 200, 14), 1e-9,
+                "wider than the head: it stays at its widest");
+        assertEquals(60, FlashExposure.gnAtZoom(60, 24, 200, 600), 1e-9);
+    }
+
+    @Test
+    void beamCoversTheFrameOfItsZoom() {
+        for (double z : new double[]{24, 35, 105}) {
+            double corner = Math.atan(21.63 / z);
+            assertEquals(1, FlashExposure.cone(1, z), 1e-9);
+            double atCorner = FlashExposure.cone(Math.cos(corner), z);
+            assertTrue(atCorner > 0.8 && atCorner < 1, z + " mm corner " + atCorner);
+            assertEquals(0.04, FlashExposure.cone(Math.cos(Math.min(1.5, corner * 2)), z), 1e-6, "spill only");
+        }
+        assertTrue(FlashExposure.beamSolidAngle(24) > FlashExposure.beamSolidAngle(105) * 4);
+    }
+
+    @Test
+    void roomBounceOnlyIndoors() {
+        int n = 54;
+        double[] room = new double[n], open = new double[n], white = new double[n], refl = new double[n];
+        java.util.Arrays.fill(refl, 1);
+        for (int i = 0; i < n; i++) {
+            room[i] = 3;
+            open[i] = i < 10 ? 3 : 0; // ground ahead, sky above
+        }
+        double grey = FlashExposure.bounce(room, refl, 35);
+        assertTrue(grey > 0.002 && grey < 0.01, "grey room 3 m: about 1/200 of the flash at 1 m, " + grey);
+        assertTrue(FlashExposure.bounce(open, refl, 35) < grey / 4, "outdoors almost nothing comes back");
+        java.util.Arrays.fill(white, 2.8);
+        assertTrue(FlashExposure.bounce(room, white, 35) > grey * 5, "a white room bounces much more");
+        assertEquals(0, FlashExposure.bounce(new double[n], refl, 35), "only sky");
     }
 
     @Test

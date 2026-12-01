@@ -30,9 +30,15 @@ public final class FlashExposure {
      * @param compEv      flash exposure compensation
      * @param ambientEv   what the ambient light alone gives the metered area with this exposure, against a correct
      *                    exposure (0 = correct, -3 = three stops under): the flash only adds what is missing
+     * @param zoomMm      focal length (35 mm equivalent) the head is zoomed to: the width of its beam
      */
     public record Setup(double gn, double iso, double fNumber, double subjectM, double seconds, double syncS,
-                        boolean hss, double lightLossEv, double compEv, double ambientEv) {
+                        boolean hss, double lightLossEv, double compEv, double ambientEv, double zoomMm) {
+        /** A head zoomed to a 35 mm lens. */
+        public Setup(double gn, double iso, double fNumber, double subjectM, double seconds, double syncS,
+                     boolean hss, double lightLossEv, double compEv, double ambientEv) {
+            this(gn, iso, fNumber, subjectM, seconds, syncS, hss, lightLossEv, compEv, ambientEv, 35);
+        }
     }
 
     /**
@@ -41,9 +47,10 @@ public final class FlashExposure {
      * @param emittedGn guide number really given (what other players see)
      * @param top       share of the frame, from the top, the flash lights (the rest is shaded by the curtain)
      * @param share     share of the subject's light that comes from the flash (0..1; auto white balance follows it)
+     * @param bounce    light the room sends back everywhere alike, as a share of {@code at1m} ({@link #bounce})
      */
-    public record Result(double at1m, double power, double emittedGn, double top, double share) {
-        public static final Result NONE = new Result(0, 0, 0, 1, 0);
+    public record Result(double at1m, double power, double emittedGn, double top, double share, double bounce) {
+        public static final Result NONE = new Result(0, 0, 0, 1, 0, 0);
     }
 
     /**
@@ -60,14 +67,14 @@ public final class FlashExposure {
          * stops off counts 1/16), and nothing counts brighter than four times that (a block right at the lens in a
          * corner). With nothing near the focus distance (focused at infinity) it is the plain average again.
          */
-        double returned(double subjectM) {
+        double returned(double subjectM, double zoomMm) {
             double expected = 1 / Math.pow(Math.max(0.5, subjectM), 2);
             double sum = 0, ws = 0, plain = 0, plainW = 0;
             boolean near = false;
             for (int i = 0; i < weight.length; i++) {
                 if (weight[i] <= 0) continue;
                 double d = Math.max(0.5, distM[i]);
-                double r = reflectance[i] * cone(cosAxis[i]) / (d * d);
+                double r = reflectance[i] * cone(cosAxis[i], zoomMm) / (d * d);
                 plain += weight[i] * r;
                 plainW += weight[i];
                 if (!(r > 0) || !(expected > 0)) continue;
@@ -80,6 +87,47 @@ public final class FlashExposure {
             if (plainW <= 0) return Double.NaN;
             return near && ws > 0 ? sum / ws : plain / plainW;
         }
+    }
+
+    /**
+     * Light that comes back off a room, as a share of the flash's exposure at 1 m, the same on every surface: one
+     * bounce in an "integrating sphere" of the room's size. The flash sends out I x Ω (Ω: its beam's solid angle), the
+     * room of mean radius r (area 4πr²) reflects ρ of it, again and again: E = I Ω ρ / ((1 - ρ) 4π r²). Only the part
+     * of the view that ends within 16 m counts as a room (outdoors nothing comes back). Grey Minecraft walls 3 m away
+     * give about 1/200 of I (a subject 2 m away gets 1/4): shadows stay nearly black; a white room 2 m across fills
+     * them by a third.
+     *
+     * @param distM       distance per cell of the whole frame (0 = sky or beyond the meter's reach)
+     * @param reflectance reflectance per cell relative to the 0.3 of an average scene
+     */
+    public static double bounce(double[] distM, double[] reflectance, double zoomMm) {
+        int cells = distM.length, near = 0;
+        double r2 = 0, refl = 0;
+        for (int i = 0; i < cells; i++) {
+            if (!(distM[i] > 0) || distM[i] > ROOM_M) continue;
+            double d = Math.max(0.5, distM[i]);
+            r2 += d * d;
+            refl += reflectance[i];
+            near++;
+        }
+        if (near == 0) return 0;
+        double enclosed = (double) near / cells;
+        double rho = Math.max(0.05, Math.min(0.85, 0.3 * refl / near));
+        return enclosed * beamSolidAngle(zoomMm) * rho / ((1 - rho) * 4 * Math.PI * (r2 / near));
+    }
+
+    /** How far a surface may be and still count as part of a room that bounces the flash back. */
+    public static final double ROOM_M = 16;
+
+    /** Solid angle of the beam, weighted by {@link #cone} (steradians). */
+    public static double beamSolidAngle(double zoomMm) {
+        double sum = 0;
+        int n = 180;
+        for (int k = 0; k < n; k++) {
+            double a = (k + 0.5) * Math.PI / 2 / n;
+            sum += cone(Math.cos(a), zoomMm) * Math.sin(a) * (Math.PI / 2 / n);
+        }
+        return 2 * Math.PI * sum;
     }
 
     /** TTL by the focus distance alone (no pre-flash reading). */
@@ -96,17 +144,18 @@ public final class FlashExposure {
         double gnIso = s.gn() * Math.sqrt(s.iso() / 100);
         double efficiency = Math.pow(2, -s.lightLossEv()) * hssEfficiency(s.seconds(), s.syncS(), s.hss());
         double atOneM = Math.pow(gnIso / s.fNumber(), 2) * efficiency;
-        double returned = pre == null ? Double.NaN : pre.returned(s.subjectM());
+        double returned = pre == null ? Double.NaN : pre.returned(s.subjectM(), s.zoomMm());
+        double bounce = pre == null ? 0 : bounce(pre.distM(), pre.reflectance(), s.zoomMm());
         double d = Math.max(0.5, s.subjectM());
-        // at the subject at full power
-        double full = Double.isNaN(returned) ? atOneM / (d * d) : atOneM * returned;
+        // at the subject at full power (the pre-flash comes back off the room too)
+        double full = (Double.isNaN(returned) ? atOneM / (d * d) : atOneM * returned) + atOneM * bounce;
         double ambient = Math.pow(2, s.ambientEv());
         double target = Math.pow(2, s.compEv()) * balance(ambient);
         double power = Math.max(MIN_POWER, Math.min(1, target / full));
         double at1m = power * Math.pow(gnIso / s.fNumber(), 2) * efficiency;
         double given = power * full;
         return new Result(at1m, power, s.gn() * Math.sqrt(power), curtainTop(s.seconds(), s.syncS(), s.hss()),
-                given / (given + ambient));
+                given / (given + ambient), bounce);
     }
 
     /**
@@ -135,13 +184,39 @@ public final class FlashExposure {
         return Math.max(1 - a, 0.5 * Math.min(1, a));
     }
 
-    /**
-     * Light share of a flash at an angle from its axis (cosine): a flash head covers about the angle of a normal lens,
-     * full inside ~30°, gone by ~60°, plus a little spill.
-     */
+    /** Half the diagonal of a 36 x 24 mm frame (mm): a head zoomed to f covers atan(21.63 / f) off its axis. */
+    private static final double HALF_DIAGONAL_MM = 21.63;
+
+    /** Light share at an angle from the axis (cosine) of a head zoomed to a 35 mm lens. */
     public static double cone(double cos) {
-        double c = Math.max(0, Math.min(1, (cos - 0.5) / 0.35));
+        return cone(cos, 35);
+    }
+
+    /**
+     * Light share of a flash at an angle from its axis (cosine), with the head zoomed to {@code zoomMm} (35 mm
+     * equivalent): full over most of that lens's frame, about a fifth of a stop down at its corners, gone at 1.9 times
+     * the corner angle, plus a little spill. At 35 mm that is full to ~24°, gone by ~60°.
+     */
+    public static double cone(double cos, double zoomMm) {
+        double corner = Math.atan(HALF_DIAGONAL_MM / Math.max(8, zoomMm));
+        double a = Math.acos(Math.max(-1, Math.min(1, cos)));
+        double c = Math.max(0, Math.min(1, (corner * 1.9 - a) / (corner * 1.15)));
         return 0.04 + 0.96 * c * c * (3 - 2 * c);
+    }
+
+    /**
+     * Guide number of a zoom head at {@code zoomMm}: the narrower the beam, the farther it reaches. Makers give the
+     * number at the longest zoom; their tables fall about as (zoom / longest)^0.3, within a quarter of a stop (Canon
+     * 600EX/EL-5 class: 60 at 200 mm, 58 at 105, 42 at 50, 36 at 35, 28 at 24; Nikon SB-700: 39 at 120, 28 at 35).
+     */
+    public static double gnAtZoom(double gnAtLongest, double zoomMinMm, double zoomMaxMm, double zoomMm) {
+        double z = headZoom(zoomMinMm, zoomMaxMm, zoomMm);
+        return gnAtLongest * Math.pow(z / Math.max(1, zoomMaxMm), 0.3);
+    }
+
+    /** Where the head zooms for a lens (35 mm equivalent focal length): to the lens, within its range. */
+    public static double headZoom(double zoomMinMm, double zoomMaxMm, double lensMm) {
+        return Math.max(zoomMinMm, Math.min(zoomMaxMm, lensMm));
     }
 
     /**

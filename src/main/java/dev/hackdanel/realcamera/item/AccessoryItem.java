@@ -78,7 +78,8 @@ public class AccessoryItem extends Item {
         var r = context.registries();
         switch (registry) {
             case "flash_type" -> Specs.flash(r, stack).ifPresent(f -> lines.add(Component.translatable("tooltip.realcamera.flash",
-                    String.format(Locale.ROOT, "%.0f", f.gn()), String.format(Locale.ROOT, "%.1f", f.recycleS()))
+                    String.format(Locale.ROOT, "%.0f", f.gn()), String.format(Locale.ROOT, "%.1f", f.recycleS()),
+                    String.format(Locale.ROOT, "%.0f", f.zoomMinMm()), String.format(Locale.ROOT, "%.0f", f.zoomMaxMm()))
                     .withStyle(ChatFormatting.GRAY)));
             case "filter_type" -> Specs.filter(r, stack).ifPresent(f -> {
                 lines.add(Component.translatable("tooltip.realcamera.filter." + f.kind().getSerializedName(),

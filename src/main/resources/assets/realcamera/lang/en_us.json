@@ -309,7 +309,7 @@
   "realcamera.filter_type.realcamera.cpl_95": "Circular Polariser 95 mm",
   "realcamera.grip_type.realcamera.sony_vg_c4em": "Sony VG-C4EM",
   "realcamera.grip_type.realcamera.nikon_mb_d16": "Nikon MB-D16",
-  "tooltip.realcamera.flash": "Guide number %s, recycle %s s",
+  "tooltip.realcamera.flash": "Guide number %1$s at %4$s mm (zoom %3$s-%4$s mm), recycle %2$s s",
   "tooltip.realcamera.grip": "Holds a second %s",
   "tooltip.realcamera.filter.nd": "Neutral density: −%s EV, ⌀%s mm",
   "tooltip.realcamera.filter.cpl": "Polariser: deeper sky, −%s EV, ⌀%s mm",

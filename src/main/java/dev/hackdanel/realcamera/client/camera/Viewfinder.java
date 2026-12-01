@@ -184,7 +184,10 @@ public final class Viewfinder {
                 .map(f -> (double) f.lightLossEv()).orElse(0.0);
     }
 
-    /** Guide number of the flash that would fire now (hot shoe, else built-in), or 0. */
+    /**
+     * Guide number of the flash that would fire now (hot shoe, else built-in), or 0. A hot-shoe head zooms to the lens
+     * ({@link #flashZoomMm}): its number is the maker's at the longest zoom, less on a wider lens.
+     */
     public static float flashGn() {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || chain == null) return 0;
@@ -192,9 +195,30 @@ public final class Viewfinder {
         var hotShoe = dev.hackdanel.realcamera.camera.Specs.flash(mc.level.registryAccess(), parts.flash());
         if (hotShoe.isPresent()) {
             var c = parts.flash().get(dev.hackdanel.realcamera.registry.RCComponents.CHARGE.get());
-            return c != null && c.charge() > 0 ? hotShoe.get().gn() : 0;
+            var f = hotShoe.get();
+            return c != null && c.charge() > 0
+                    ? (float) FlashExposure.gnAtZoom(f.gn(), f.zoomMinMm(), f.zoomMaxMm(), lens35Mm()) : 0;
         }
         return body().flash().builtInGn();
+    }
+
+    /** A built-in flash covers about a 28 mm lens (35 mm equivalent) and does not zoom. */
+    private static final double BUILT_IN_FLASH_MM = 28;
+
+    /**
+     * Focal length (35 mm equivalent) the flash head covers: a hot-shoe head zooms to the lens within its range, a
+     * built-in one stays at {@link #BUILT_IN_FLASH_MM}.
+     */
+    public static double flashZoomMm() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || chain == null) return BUILT_IN_FLASH_MM;
+        return dev.hackdanel.realcamera.camera.Specs.flash(mc.level.registryAccess(), CameraHelper.parts(camera()).flash())
+                .map(f -> FlashExposure.headZoom(f.zoomMinMm(), f.zoomMaxMm(), lens35Mm())).orElse(BUILT_IN_FLASH_MM);
+    }
+
+    /** The lens's focal length as on a 36 x 24 mm frame. */
+    private static double lens35Mm() {
+        return Optics.focal35(focal(), sensor().cropFactor());
     }
 
     public static boolean flashReady() {
@@ -606,6 +630,9 @@ public final class Viewfinder {
         return Optics.handheldLimit(Optics.focal35(focal(), sensor().cropFactor()), stab);
     }
 
+    /** Slowest shutter speed P and A pick with a front-curtain flash. */
+    private static final double FLASH_SLOWEST_S = 1 / 60.0;
+
     /** Highest Auto ISO with the flash on. */
     private static final double FLASH_AUTO_ISO_MAX = 400;
 
@@ -702,6 +729,14 @@ public final class Viewfinder {
             fast = Math.max(fast, ExposureScales.nearestShutter((float) flashSyncS()));
         }
         int slow = ExposureScales.nearestShutter(sh.max());
+        if (flashWanted() && (settings.mode() == CameraSettings.MODE_P || settings.mode() == CameraSettings.MODE_A)
+                && settings.flashMode() != CameraSettings.FLASH_REAR) {
+            // front-curtain flash in P and A keeps the shutter from 1/60 (or the handheld limit, if faster) like
+            // Nikon's flash shutter speed: the flash is the main light, not a ghost over a shaken ambient exposure.
+            // Rear-curtain sync is the slow-sync mode: there the shutter goes as slow as the light needs
+            double slowest = Math.min(FLASH_SLOWEST_S, Optics.handheldLimit(lens35Mm(), 0));
+            slow = Math.max(fast, Math.min(slow, ExposureScales.nearestShutter((float) slowest)));
+        }
         int isoMin = ExposureScales.nearestIso(sensor().isoMin());
         int isoMax = ExposureScales.nearestIso(sensor().isoMax());
         int autoMax = Math.min(isoMax, ExposureScales.nearestIso(Exposure.AUTO_ISO_MAX_DEFAULT));
@@ -969,9 +1004,9 @@ public final class Viewfinder {
                     devN++;
                     devSurface[y * gx + x] = 1;
                 }
-                if (w <= 0) continue;
                 if (!miss) {
-                    // the pre-flash: what this cell would send back of the flash (sky cells send nothing back)
+                    // the pre-flash: what this cell would send back of the flash (sky cells send nothing back); every
+                    // cell, the room's light bounce counts them all, TTL only where the meter looks
                     int c = y * gx + x;
                     preDist[c] = hit.getLocation().distanceTo(eye);
                     double facing = 1;
@@ -983,6 +1018,9 @@ public final class Viewfinder {
                     preRefl[c] = Math.pow(2, refl) * facing; // a surface at a slant sends less of the flash back
                     preCos[c] = dir.normalize().dot(forward);
                     preW[c] = w;
+                }
+                if (w <= 0) continue;
+                if (!miss) {
                     albedoSum += Math.log(0.3 * Math.pow(2, refl)) * w;
                     albedoW += w;
                     surface[y * gx + x] = (float) w;
@@ -1639,7 +1677,8 @@ public final class Viewfinder {
             dust[i * 3 + 2] = d.r();
         }
         // flash
-        double flashAt1m = 0, flashTop = 1, flashShare = 0;
+        double flashAt1m = 0, flashTop = 1;
+        var head = ImageParams.FlashHead.NONE;
         float gn = flashGn();
         emittedGn = 0;
         if (flashWanted() && flashReady()) {
@@ -1648,18 +1687,18 @@ public final class Viewfinder {
             // what the ambient light alone gives the metered area with this exposure (the flash adds what is missing)
             double ambientEv = meteredEv - lightLossEv() - Exposure.cameraEv(exposure.fNumber(), seconds, exposure.iso());
             var flash = FlashExposure.solve(new FlashExposure.Setup(gn, exposure.iso(), exposure.fNumber(),
-                    focusDistance, seconds, flashSyncS(), hss, lightLossEv(), settings.flashComp() / 3.0, ambientEv),
-                    preflash);
+                    focusDistance, seconds, flashSyncS(), hss, lightLossEv(), settings.flashComp() / 3.0, ambientEv,
+                    flashZoomMm()), preflash);
             flashAt1m = flash.at1m();
-            flashShare = flash.share();
+            head = new ImageParams.FlashHead(flash.share(), flashZoomMm(), flash.bounce(),
+                    dev.hackdanel.realcamera.processing.ImagePipeline.ambientTint(meteredK));
             flashTop = flash.top();
             emittedGn = (float) flash.emittedGn();
             double power = flash.power();
             double recycle = dev.hackdanel.realcamera.camera.Specs.flash(regs, parts.flash()).map(f -> f.recycleS()).orElse(3f);
             flashReadyMs = System.currentTimeMillis() + (long) (recycle * 1000 * Math.max(0.1, power));
         }
-        var extras = ImageParams.NO_EXTRAS.withFlash(flashAt1m, flashTop, flashShare)
-                .withAmbientTint(flashAt1m > 0 ? dev.hackdanel.realcamera.processing.ImagePipeline.ambientTint(meteredK) : null)
+        var extras = ImageParams.NO_EXTRAS.withFlash(flashAt1m, flashTop, head)
                 .withPolariser(cpl).withColourFilter(fr, fg, fb)
                 .withWear(Math.min(1, fog), decenter, dust)
                 .withRearCurtain(settings.flashMode() == CameraSettings.FLASH_REAR);

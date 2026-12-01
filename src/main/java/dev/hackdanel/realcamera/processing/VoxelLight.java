@@ -24,7 +24,19 @@ public final class VoxelLight {
     }
 
     /** What turns light levels into EV and the game's light curve: daylight and ambient EV, the sky's darkening. */
-    public record Model(double daylightEv, double ambientEv, double skyDarken) {}
+    public record Model(double daylightEv, double ambientEv, double skyDarken, double gamma) {
+        /** With the default brightness option (0.5). */
+        public Model(double daylightEv, double ambientEv, double skyDarken) {
+            this(daylightEv, ambientEv, skyDarken, 0.5);
+        }
+
+        /** The light map's colour at full sky light and no block light: what lights the frame beyond the box. */
+        public double[] skyColour() {
+            double[] c = new double[3];
+            ShadeMap.levelGameColour(15, 0, skyDarken, gamma, c);
+            return c;
+        }
+    }
 
     /**
      * The frame's projection (as {@code CameraRays.point}): camera position, its forward/right/up axes, the axis depth
@@ -100,6 +112,10 @@ public final class VoxelLight {
     private final Model model;
     private final View view;
 
+    public Model model() {
+        return model;
+    }
+
     public VoxelLight(Volume vol, Model model, View view) {
         this.vol = vol;
         this.model = model;
@@ -146,6 +162,15 @@ public final class VoxelLight {
      * @return the number of pixels lit from the voxels
      */
     public int shade(float[] depth, int w, int h, double refEv, double refGameLight, float[] shade, float[] light) {
+        return shade(depth, w, h, refEv, refGameLight, shade, light, null);
+    }
+
+    /**
+     * As above; {@code colour} (3 per pixel, may be null) also gets the hue of the game's light map at each pixel
+     * ({@link ShadeMap#levelGameColour}), blended over the edge of the box with what it held.
+     */
+    public int shade(float[] depth, int w, int h, double refEv, double refGameLight, float[] shade, float[] light,
+                     float[] colour) {
         // the correction and light curve over a grid of light levels (1/16 of a level), interpolated per pixel: the
         // formulas (powers and logarithms) per pixel took over a second for a 4-megapixel frame
         int n1 = 15 * STEPS + 1;
@@ -157,6 +182,17 @@ public final class VoxelLight {
                 gameT[a * n1 + b] = (float) game;
                 facT[a * n1 + b] = ShadeMap.factor((float) ShadeMap.levelEv(sky, block, model.daylightEv(), model.ambientEv()),
                         (float) game, refEv, refGameLight);
+            }
+        }
+        // the light map's hue per whole level, interpolated per pixel
+        float[][] colT = new float[3][16 * 16];
+        if (colour != null) {
+            double[] c = new double[3];
+            for (int a = 0; a < 16; a++) {
+                for (int b = 0; b < 16; b++) {
+                    ShadeMap.levelGameColour(a, b, model.skyDarken(), model.gamma(), c);
+                    for (int ch = 0; ch < 3; ch++) colT[ch][a * 16 + b] = (float) c[ch];
+                }
             }
         }
         return IntStream.range(0, h).parallel().map(y -> {
@@ -180,6 +216,14 @@ public final class VoxelLight {
                 double game = lerp2(gameT, k, n1, fa, fb);
                 shade[i] = inside >= 1 ? f : (float) (Math.pow(f, inside) * Math.pow(Math.max(1e-6f, shade[i]), 1 - inside));
                 if (light != null) light[i] = (float) (game * inside + light[i] * (1 - inside));
+                if (colour != null) {
+                    double ca = Math.min(15 - 1e-6, lv[0]), cb = Math.min(15 - 1e-6, lv[1]);
+                    int ia = (int) ca, ib = (int) cb, kc = ia * 16 + ib;
+                    for (int ch = 0; ch < 3; ch++) {
+                        double cv = lerp2(colT[ch], kc, 16, ca - ia, cb - ib);
+                        colour[i * 3 + ch] = (float) (cv * inside + colour[i * 3 + ch] * (1 - inside));
+                    }
+                }
                 n++;
             }
             return n;

@@ -373,7 +373,9 @@ public final class ImagePipeline {
      * Flash light: E(d) = flashAt1m / d² relative to a correct exposure, applied to the surface colour
      * (pixel brightness divided by the light the game lit it with). Rows below the curtain edge (when
      * shooting faster than the sync speed) get no flash. With {@code ambientTint} the frame is already tinted to the
-     * scene's light against the flash's: the albedo is read without it, so the flash light stays neutral.
+     * scene's light against the flash's: the albedo is read without it, so the flash light stays neutral. With
+     * {@code lightColour} the albedo is also read without the hue the game's light map gave the surface (moonlight
+     * blue, torchlight orange).
      * Other photographers' flashes ({@code otherFlash}) come
      * already computed per pixel and light the whole frame. The light is multiplied by {@code scale} (1 / the
      * exposure multiplier when added before the exposure). {@code img} may be {@code raw} itself: each value is
@@ -386,6 +388,7 @@ public final class ImagePipeline {
         float[] own = x.ownFlash() != null && x.ownFlash().length == w * h ? x.ownFlash() : null;
         double[] t = x.ambientTint() != null && x.ambientTint().length == 3 ? x.ambientTint() : new double[]{1, 1, 1};
         float[] tint = {(float) t[0], (float) t[1], (float) t[2]}; // the frame is already tinted: undone for the albedo
+        float[] hue = x.lightColour() != null && x.lightColour().length == w * h * 3 ? x.lightColour() : null;
         java.util.stream.IntStream.range(0, other == null ? lastRow : h).parallel().forEach(y -> {
             for (int px = 0; px < w; px++) {
                 int i = y * w + px;
@@ -401,7 +404,8 @@ public final class ImagePipeline {
                 float lit = light == null ? 0.5f : Math.max(0.04f, light[i]);
                 int j = i * 3;
                 for (int c = 0; c < 3; c++) {
-                    float albedo = Math.min(1.2f, raw[j + c] / (lit * tint[c]));
+                    float tone = hue == null ? 1 : Math.max(0.05f, hue[j + c]);
+                    float albedo = Math.min(1.2f, raw[j + c] / (lit * tint[c] * tone));
                     img[j + c] += (float) (albedo * e);
                 }
             }
