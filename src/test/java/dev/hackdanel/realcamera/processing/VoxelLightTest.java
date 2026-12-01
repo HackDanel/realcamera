@@ -1,5 +1,6 @@
 package dev.hackdanel.realcamera.processing;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -117,5 +118,24 @@ class VoxelLightTest {
         double refEv = ShadeMap.levelEv(0, 14, DAY, AMBIENT), refGame = ShadeMap.levelGameLight(0, 14, 1);
         assertEquals(w * h, vl.shade(depth, w, h, refEv, refGame, shade, null));
         for (float f : shade) assertEquals(1f, f, 1e-4);
+    }
+
+    @Test
+    void blockNormalSnapsFacesButKeepsCrossedPlants() {
+        double[] floor = {0.2, 0.9, -0.25};
+        VoxelLight.View.blockNormal(floor);
+        assertArrayEquals(new double[]{0, 1, 0}, floor, 1e-12);
+        double[] wall = {0.15, 0.1, -0.95}; // a wall a little off because of noise
+        VoxelLight.View.blockNormal(wall);
+        assertArrayEquals(new double[]{0, 0, -1}, wall, 1e-12);
+        double[] blade = {0.69, 0.1, 0.72}; // a grass blade at 45°: stays diagonal, horizontal, unit
+        VoxelLight.View.blockNormal(blade);
+        assertEquals(0, blade[1]);
+        assertEquals(1, Math.hypot(blade[0], blade[2]), 1e-12);
+        assertTrue(blade[0] > 0.6 && blade[2] > 0.6);
+        double[] other = {0.72, 0.05, 0.69}; // the same blade a pixel further: no flip to another axis
+        VoxelLight.View.blockNormal(other);
+        assertEquals(blade[0], other[0], 0.05);
+        assertEquals(blade[2], other[2], 0.05);
     }
 }

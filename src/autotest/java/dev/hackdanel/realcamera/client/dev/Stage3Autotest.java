@@ -548,6 +548,49 @@ public final class Stage3Autotest {
         raise();
         shoot("s3_08h_flash_white_room");
         lower();
+        grassAtNight();
+    }
+
+    /**
+     * Grass, ferns and flowers at night, half of the meadow under a stone roof: with the flash, without it at a high
+     * ISO, and a long exposure at base ISO (thin blades in the dark showed artefacts and pure black blades).
+     */
+    private static void grassAtNight() {
+        step("night meadow", () -> server(p -> {
+            int x = origin.getX() - 30, y = origin.getY(), z = origin.getZ() - 30;
+            cmd(p, "time set 18000");
+            cmd(p, "fill " + (x - 7) + " " + (y - 1) + " " + (z - 2) + " " + (x + 7) + " " + (y - 1) + " " + (z + 16) + " minecraft:grass_block");
+            cmd(p, "fill " + (x - 7) + " " + y + " " + (z - 2) + " " + (x + 7) + " " + (y + 8) + " " + (z + 16) + " minecraft:air");
+            cmd(p, "fill " + (x - 7) + " " + y + " " + (z + 1) + " " + (x + 7) + " " + y + " " + (z + 16) + " minecraft:short_grass");
+            for (int i = 0; i < 9; i++) {
+                int gx = x - 5 + (i * 7) % 11, gz = z + 2 + (i * 5) % 12;
+                cmd(p, "setblock " + gx + " " + y + " " + gz + " minecraft:tall_grass[half=lower]");
+                cmd(p, "setblock " + gx + " " + (y + 1) + " " + gz + " minecraft:tall_grass[half=upper]");
+                cmd(p, "setblock " + (gx + 1) + " " + y + " " + (gz + 1) + " minecraft:" + (i % 3 == 0 ? "fern" : i % 3 == 1 ? "poppy" : "dandelion"));
+            }
+            // a stone roof over the left half, 3 blocks up: shade without block light
+            cmd(p, "fill " + (x - 7) + " " + (y + 3) + " " + (z + 1) + " " + x + " " + (y + 3) + " " + (z + 16) + " minecraft:stone");
+            cmd(p, "tp @s " + (x + 0.5) + " " + y + " " + (z - 0.5) + " 0 30");
+        }), 80);
+        look(0, 30);
+        camera("sony_a7iv", "sony_fe_28_70_oss", null, null, s -> s.withMode(CameraSettings.MODE_M)
+                .withShutterIndex(ExposureScales.nearestShutter(1 / 125.0)).withApertureIndex(ExposureScales.nearestAperture(5.6))
+                .withIsoIndex(ExposureScales.nearestIso(400)).withFocal(35).withFlashMode(CameraSettings.FLASH_FILL),
+                c -> flashOn(c, "godox_v1"));
+        raise();
+        shoot("s3_08i_grass_night_flash");
+        lower();
+        camera("sony_a7iv", "sony_fe_28_70_oss", null, null, s -> s.withMode(CameraSettings.MODE_P).withFocal(35));
+        raise();
+        step("finder settles", () -> {}, 40);
+        screenshot("s3_08j_grass_night_evf");
+        shoot("s3_08j_grass_night_auto_iso");
+        lower();
+        camera("sony_a7iv", "sony_fe_28_70_oss", null, null, s -> s.withMode(CameraSettings.MODE_A)
+                .withApertureIndex(ExposureScales.nearestAperture(5.6)).withIsoIndex(ExposureScales.nearestIso(100)).withFocal(35));
+        raise();
+        shoot("s3_08k_grass_night_long");
+        lower();
     }
 
     /** How the last flash looked to this player: their own one only lights the scene, someone else's glares. */

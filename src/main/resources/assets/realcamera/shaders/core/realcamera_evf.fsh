@@ -188,11 +188,19 @@ void main() {
     vec3 n = cross(dFdx(wp), dFdy(wp));
     n = dot(n, n) > 1.0e-12 ? normalize(n) : -normalize(off);
     if (dot(n, off) > 0.0) n = -n;
-    // blocks are boxes: snap to the dominant axis (the derivatives of a grazing surface are noisy and sent the
-    // lookup into the ground, black specks)
+    // blocks are boxes: floors, ceilings and walls within 22.5 degrees of an axis snap to it (the derivatives of a
+    // grazing surface are noisy and sent the lookup into the ground, black specks); a vertical face clearly between
+    // two axes keeps its horizontal direction (grass and flowers are crossed planes at 45 degrees: snapped, they
+    // flipped between the axes from pixel to pixel, hatched blades). As VoxelLight.View.blockNormal.
     vec3 an = abs(n);
-    n = an.x > an.y && an.x > an.z ? vec3(sign(n.x), 0.0, 0.0)
-            : an.y > an.z ? vec3(0.0, sign(n.y), 0.0) : vec3(0.0, 0.0, sign(n.z));
+    if (an.y >= an.x && an.y >= an.z) {
+        n = vec3(0.0, n.y >= 0.0 ? 1.0 : -1.0, 0.0);
+    } else {
+        vec2 h = normalize(n.xz);
+        n = min(abs(h.x), abs(h.y)) < 0.38
+                ? (abs(h.x) > abs(h.y) ? vec3(sign(h.x), 0.0, 0.0) : vec3(0.0, 0.0, sign(h.y)))
+                : vec3(h.x, 0.0, h.y);
+    }
 
     // light on the sensor
     float k = Gain;

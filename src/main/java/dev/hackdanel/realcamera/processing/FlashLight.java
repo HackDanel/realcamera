@@ -41,7 +41,7 @@ public final class FlashLight {
         float[] out = new float[w * h];
         IntStream.range(0, h).parallel().forEach(y -> {
             double[] p = new double[3], q = new double[3], r = new double[3];
-            int[] n = new int[3];
+            double[] n = new double[3];
             double v = 1 - (y + 0.5) * 2 / h;
             for (int x = 0; x < w; x++) {
                 int i = y * w + x;
@@ -56,7 +56,7 @@ public final class FlashLight {
                 double tx = p[0] - pos[0], ty = p[1] - pos[1], tz = p[2] - pos[2];
                 double d = Math.max(0.3, Math.sqrt(tx * tx + ty * ty + tz * tz));
                 double cone = FlashExposure.cone((tx * axis[0] + ty * axis[1] + tz * axis[2]) / d, zoomMm);
-                view.axisNormal(depth, w, h, x, y, p, q, r, n);
+                view.surfaceNormal(depth, w, h, x, y, p, q, r, n);
                 double lambert = Math.max(0, -(tx * n[0] + ty * n[1] + tz * n[2]) / d);
                 double e = at1m * cone * lambert / (d * d);
                 if (shadow != null) e *= Math.min(1, shadow[i]);

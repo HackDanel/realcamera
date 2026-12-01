@@ -59,10 +59,11 @@ public final class VoxelLight {
 
         /**
          * Normal of the surface at pixel (x, y), whose world point {@code p} is already known: from the neighbouring
-         * pixels on the same surface, turned towards the camera and snapped to the nearest axis (blocks are boxes).
-         * Without a usable neighbour it faces the camera. {@code q, r}: scratch arrays of 3.
+         * pixels on the same surface, turned towards the camera, then made blocky ({@link #blockNormal}). Without a
+         * usable neighbour it faces the camera. {@code q, r}: scratch arrays of 3.
          */
-        public void axisNormal(float[] depth, int w, int h, int x, int y, double[] p, double[] q, double[] r, int[] n) {
+        public void surfaceNormal(float[] depth, int w, int h, int x, int y, double[] p, double[] q, double[] r,
+                                  double[] n) {
             int i = y * w + x;
             float d0 = depth[i];
             double u = (x + 0.5) * 2 / w - 1, v = 1 - (y + 0.5) * 2 / h;
@@ -95,11 +96,42 @@ public final class VoxelLight {
                 ny = -ny;
                 nz = -nz;
             }
-            double bx = Math.abs(nx), by = Math.abs(ny), bz = Math.abs(nz);
-            n[0] = n[1] = n[2] = 0;
-            if (bx > by && bx > bz) n[0] = nx > 0 ? 1 : -1;
-            else if (by > bz) n[1] = ny > 0 ? 1 : -1;
-            else n[2] = nz > 0 ? 1 : -1;
+            n[0] = nx;
+            n[1] = ny;
+            n[2] = nz;
+            blockNormal(n);
+        }
+
+        /** Below this, a horizontal normal's smaller component is noise: the face is snapped (sin 22.5°). */
+        static final double DIAGONAL = 0.38;
+
+        /**
+         * Turns a measured normal into a Minecraft one: floors and ceilings (up or down the dominant direction) and
+         * walls within 22.5° of an axis snap to it (block faces; the depth of a grazing face is noisy, and an unsnapped
+         * normal sent the light lookup into the ground: black specks); a vertical face clearly between two axes
+         * keeps its horizontal direction: grass, ferns and flowers are crossed planes at 45°, and snapping them flipped
+         * between the two axes from pixel to pixel (hatched blades, and a flash at the wrong angle left whole blades
+         * black). In place; the result is a unit vector. The finder's shader ({@code realcamera_evf.fsh}) does the
+         * same.
+         */
+        public static void blockNormal(double[] n) {
+            double bx = Math.abs(n[0]), by = Math.abs(n[1]), bz = Math.abs(n[2]);
+            if (by >= bx && by >= bz) {
+                n[0] = 0;
+                n[2] = 0;
+                n[1] = n[1] >= 0 ? 1 : -1;
+                return;
+            }
+            double hl = Math.sqrt(n[0] * n[0] + n[2] * n[2]);
+            double hx = n[0] / hl, hz = n[2] / hl;
+            n[1] = 0;
+            if (Math.min(Math.abs(hx), Math.abs(hz)) < DIAGONAL) {
+                n[0] = Math.abs(hx) > Math.abs(hz) ? Math.signum(hx) : 0;
+                n[2] = Math.abs(hx) > Math.abs(hz) ? 0 : Math.signum(hz);
+            } else {
+                n[0] = hx;
+                n[2] = hz;
+            }
         }
     }
 
@@ -123,11 +155,11 @@ public final class VoxelLight {
     }
 
     /**
-     * Light levels of the air in front of a surface point (world coordinates) with an axis normal: fills
+     * Light levels of the air in front of a surface point (world coordinates) with a unit normal: fills
      * {@code out[0]} sky, {@code out[1]} block (interpolated, 0..15) and returns how far inside the box it is (1 well
      * within, fading to 0 over its last 4 blocks; 0 outside or with only solid voxels around).
      */
-    public double sample(double wx, double wy, double wz, int nx, int ny, int nz, double[] out) {
+    public double sample(double wx, double wy, double wz, double nx, double ny, double nz, double[] out) {
         double sx = wx - vol.ox() + nx * 0.5 - 0.5, sy = wy - vol.oy() + ny * 0.5 - 0.5, sz = wz - vol.oz() + nz * 0.5 - 0.5;
         double flx = Math.floor(sx), fly = Math.floor(sy), flz = Math.floor(sz);
         int bx = (int) flx, by = (int) fly, bz = (int) flz;
@@ -197,7 +229,7 @@ public final class VoxelLight {
         }
         return IntStream.range(0, h).parallel().map(y -> {
             double[] p = new double[3], q = new double[3], r = new double[3], lv = new double[2];
-            int[] nrm = new int[3];
+            double[] nrm = new double[3];
             double v = 1 - (y + 0.5) * 2 / h;
             int n = 0;
             for (int x = 0; x < w; x++) {
@@ -206,7 +238,7 @@ public final class VoxelLight {
                 if (!(d0 > 0) || d0 >= SKY) continue;
                 double u = (x + 0.5) * 2 / w - 1;
                 view.point(u, v, d0, p);
-                view.axisNormal(depth, w, h, x, y, p, q, r, nrm);
+                view.surfaceNormal(depth, w, h, x, y, p, q, r, nrm);
                 double inside = sample(p[0], p[1], p[2], nrm[0], nrm[1], nrm[2], lv);
                 if (inside <= 0) continue;
                 double ta = Math.min(15 * STEPS - 1e-6, lv[0] * STEPS), tb = Math.min(15 * STEPS - 1e-6, lv[1] * STEPS);

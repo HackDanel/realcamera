@@ -220,7 +220,8 @@ dispatched via `ClientBridge.handlePayload`.
    in `Extras.head` (`ImageParams.FlashHead`). `-Pautotest=flash` shoots only the flash scenes of stage 3 (night
    portrait before a far background, torch-lit room, white room). The light per
    pixel is `processing/FlashLight` (10 cm above the lens, beam cone, real distance, Lambert
-   with the axis normal from `VoxelLight.View.axisNormal`), shadows from shadow rays on the ray grid
+   with the normal from `VoxelLight.View.surfaceNormal`: block faces snapped to an axis, crossed plants keep
+   their 45° — `blockNormal`, same rule in `realcamera_evf.fsh`), shadows from shadow rays on the ray grid
    (`PhotoCapture.ownFlashShadow`, not applied to pixels nearer than the ray surface). The flash stage runs before the
    exposure (light divided by the exposure multiplier, no frame copy), so GND and CPL dim it too.
 11. Shader packs: `mixin/client/IrisCenterDepthMixin` (@Pseudo, Iris optional) overwrites Iris's `centerDepthSmooth`
