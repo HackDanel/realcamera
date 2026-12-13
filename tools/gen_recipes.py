@@ -204,7 +204,7 @@ def main():
              rc("display_panel"), 1, 80)
     assembly("shutter_unit", [(mc("iron_ingot"), 2), (mc("redstone"), 1), (mc("piston"), 1)], rc("shutter_unit"), 1, 80)
     assembly("magnesium_alloy", [(mc("iron_ingot"), 1), (mc("copper_ingot"), 2)], rc("magnesium_alloy"), 2, 60)
-    assembly("plastic", [(mc("slime_ball"), 1), (mc("black_dye"), 1), (mc("coal"), 1)], rc("plastic"), 4, 40)
+    assembly("plastic", [(mc("sugar_cane"), 1), (mc("black_dye"), 1), (mc("coal"), 1)], rc("plastic"), 4, 40)
     assembly("aperture_blades", [(mc("iron_nugget"), 6)], rc("aperture_blades"), 1, 40)
     assembly("af_motor", [(mc("copper_ingot"), 2), (mc("redstone"), 1), (mc("slime_ball"), 1)], rc("af_motor"), 1, 60)
     assembly("stabilizer", [(mc("compass"), 1), (mc("iron_ingot"), 1), (mc("ender_pearl"), 1)], rc("stabilizer"), 1, 100)
@@ -385,6 +385,12 @@ def main():
                            "ingredients": [{"item": mc("book")}, {"item": mc("ink_sac")}, {"item": mc("feather")},
                                            {"item": mc("leather")}],
                            "result": {"id": rc("field_journal"), "count": 1}})
+    save("banner_pattern_aperture_star", {"type": "minecraft:crafting_shapeless", "category": "misc",
+                                          "ingredients": [{"item": mc("paper")}, {"item": mc("coal")}],
+                                          "result": {"id": rc("banner_pattern_aperture_star"), "count": 1}})
+    save("banner_pattern_shutter_125", {"type": "minecraft:crafting_shapeless", "category": "misc",
+                                        "ingredients": [{"item": mc("paper")}, {"item": mc("diamond")}],
+                                        "result": {"id": rc("banner_pattern_shutter_125"), "count": 1}})
     print(len(os.listdir(OUT)), "recipes written")
 
     # --- block loot tables (each block drops itself; the photo stand only from its lower half)

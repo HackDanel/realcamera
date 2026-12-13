@@ -216,7 +216,7 @@ class ImagePipelineTest {
         for (int i = 0; i < depth.length; i++) depth[i] = (i % w) < w / 2 ? 1.5f : 8f;
         float[] light = new float[w * h];
         java.util.Arrays.fill(light, 0.05f);
-        ImageParams p = ImageParams.neutral().withExtras(new ImageParams.Extras(2.0, 1, false, 1, 1, 1, 0, 0, new float[0]));
+        ImageParams p = ImageParams.neutral().withExtras(ImageParams.NO_EXTRAS.withFlash(2.0, 1));
         int[] out = ImagePipeline.develop(dark, depth, light, w, h, p);
         int near = red(out[10 * w + 5]), far = red(out[10 * w + 35]);
         assertTrue(near > far + 40, "near " + near + " far " + far);
@@ -231,7 +231,7 @@ class ImagePipelineTest {
         java.util.Arrays.fill(light, 0.05f);
         float[] other = new float[w * h];
         for (int i = 0; i < other.length; i++) other[i] = (i % w) < w / 2 ? 0.5f : 0f; // right half in shadow
-        var extras = new ImageParams.Extras(0, 1, false, 1, 1, 1, 0, 0, new float[0]).withOtherFlash(other);
+        var extras = ImageParams.NO_EXTRAS.withOtherFlash(other);
         int[] out = ImagePipeline.develop(flat(w, h, 0x101010), depth, light, w, h, ImageParams.neutral().withExtras(extras));
         int lit = red(out[10 * w + 5]), dark = red(out[10 * w + 35]);
         assertTrue(lit > dark + 40, "lit " + lit + " shadow " + dark);
@@ -244,15 +244,92 @@ class ImagePipelineTest {
         java.util.Arrays.fill(depth, 1.5f);
         float[] light = new float[w * h];
         java.util.Arrays.fill(light, 0.05f); // dark scene: the flash is the main light
-        ImageParams p = ImageParams.neutral().withExtras(new ImageParams.Extras(2.0, 0.5, false, 1, 1, 1, 0, 0, new float[0]));
+        ImageParams p = ImageParams.neutral().withExtras(ImageParams.NO_EXTRAS.withFlash(2.0, 0.5));
         int[] out = ImagePipeline.develop(flat(w, h, 0x101010), depth, light, w, h, p);
         assertTrue(red(out[5 * w + 10]) > red(out[35 * w + 10]) + 30, "bottom half has no flash");
+    }
+
+    /** The flash is added before the exposure, scaled back by it: its light does not depend on the exposure. */
+    @Test
+    void flashLightDoesNotFollowTheExposure() {
+        int w = 8, h = 8;
+        float[] depth = new float[w * h], light = new float[w * h];
+        java.util.Arrays.fill(depth, 2f);
+        java.util.Arrays.fill(light, 0.1f);
+        float[] grey = new float[w * h * 3];
+        java.util.Arrays.fill(grey, 0.02f);
+        var extras = ImageParams.NO_EXTRAS.withFlash(2.0, 1);
+        for (double ev : new double[]{0, -1.5, 2}) {
+            ImageParams p = ImageParams.neutral().withExtras(extras).withExposure(ev);
+            float[] out = ImagePipeline.developSensor(grey.clone(), depth, light, w, h, p);
+            double expected = 0.02 * Math.pow(2, ev) + 0.2 * 2.0 / 4; // ambient + albedo 0.2 x E(2 m)
+            assertEquals(expected, out[(4 * w + 4) * 3], 1e-4, "ev " + ev);
+        }
+    }
+
+    /** By torchlight the flash keeps its own colour: the ambient light is tinted against it, the flash stays neutral. */
+    @Test
+    void flashKeepsItsColourByTorchlight() {
+        int w = 8, h = 8;
+        float[] depth = new float[w * h], light = new float[w * h];
+        for (int i = 0; i < depth.length; i++) depth[i] = (i % w) < w / 2 ? 1.5f : 10_000f; // right half: sky
+        java.util.Arrays.fill(light, 0.05f);
+        float[] grey = new float[w * h * 3];
+        java.util.Arrays.fill(grey, 0.02f);
+        double[] tint = ImagePipeline.ambientTint(1900);
+        assertTrue(tint[0] > 1.5 && tint[2] < 0.1, "torchlight is orange against flash light");
+        var extras = ImageParams.NO_EXTRAS.withFlash(2.0, 1, ImageParams.FlashHead.NONE.withShare(1).withAmbientTint(tint));
+        float[] out = ImagePipeline.developSensor(grey, depth, light, w, h, ImageParams.neutral().withExtras(extras));
+        int lit = (4 * w + 1) * 3, sky = (4 * w + 6) * 3;
+        assertEquals(0.02 * tint[0], out[sky], 1e-4, "ambient red");
+        assertEquals(0.02 * tint[2], out[sky + 2], 1e-4, "ambient blue");
+        double flash = 0.02 / 0.05 * 2.0 / (1.5 * 1.5); // albedo 0.4 x E(1.5 m), neutral
+        assertEquals(flash, out[lit] - out[sky], 1e-4, "flash red");
+        assertEquals(flash, out[lit + 1] - out[sky + 1], 1e-4, "flash green");
+        assertEquals(flash, out[lit + 2] - out[sky + 2], 1e-4, "flash blue");
+    }
+
+    /** The flash reads the surface colour without the hue of the game's light map: a white surface stays white. */
+    @Test
+    void flashSeesThroughTheMoonlightHue() {
+        int w = 4, h = 4;
+        float[] depth = new float[w * h], light = new float[w * h];
+        java.util.Arrays.fill(depth, 2f);
+        java.util.Arrays.fill(light, 0.1f);
+        float[] hue = new float[w * h * 3];
+        float[] img = new float[w * h * 3];
+        for (int i = 0; i < w * h; i++) {
+            hue[i * 3] = 0.8f;
+            hue[i * 3 + 1] = 0.9f;
+            hue[i * 3 + 2] = 2.2f; // moonlight
+            for (int c = 0; c < 3; c++) img[i * 3 + c] = 0.05f * hue[i * 3 + c]; // a white wall drawn blue by the game
+        }
+        var extras = ImageParams.NO_EXTRAS.withFlash(4.0, 1).withLightColour(hue);
+        float[] out = ImagePipeline.developSensor(img.clone(), depth, light, w, h, ImageParams.neutral().withExtras(extras));
+        int j = (2 * w + 2) * 3;
+        double r = out[j] - img[j], b = out[j + 2] - img[j + 2];
+        assertEquals(r, b, 1e-4, "the flash light on it is neutral");
+        assertEquals(0.5, r, 1e-3, "albedo 0.5 x E(2 m) = 1");
+    }
+
+    @Test
+    void graduatedNdDimsTheFlashToo() {
+        int w = 20, h = 40;
+        float[] depth = new float[w * h], light = new float[w * h];
+        java.util.Arrays.fill(depth, 1.5f);
+        java.util.Arrays.fill(light, 0.05f);
+        float[] dark = new float[w * h * 3];
+        java.util.Arrays.fill(dark, 0.01f);
+        var extras = ImageParams.NO_EXTRAS.withFlash(2.0, 1).withFilterEffects(0, 2, 0);
+        float[] out = ImagePipeline.developSensor(dark, depth, light, w, h, ImageParams.neutral().withExtras(extras));
+        float top = out[(2 * w + 10) * 3], bottom = out[(37 * w + 10) * 3];
+        assertEquals(0.25, top / bottom, 0.02, "two stops off the top, flash included");
     }
 
     @Test
     void dustShowsOnlyStoppedDown() {
         float[] dust = {0, 0, 0.1f};
-        var extras = new ImageParams.Extras(0, 1, false, 1, 1, 1, 0, 0, dust);
+        var extras = ImageParams.NO_EXTRAS.withWear(0, 0, dust);
         int[] open = ImagePipeline.develop(flat(40, 40, 0xC0C0C0), null, 40, 40,
                 ImageParams.neutral().withFocus(50, 2.8, 1e9).withExtras(extras));
         int[] closed = ImagePipeline.develop(flat(40, 40, 0xC0C0C0), null, 40, 40,
@@ -269,7 +346,7 @@ class ImagePipelineTest {
                 ImageParams.neutral().lens(), ImageParams.STILL, ImageParams.NO_SUN, mono, ImageParams.NO_EXTRAS, 1);
         int base = red(ImagePipeline.develop(blue, null, 4, 4, plain)[0]);
         int filtered = red(ImagePipeline.develop(blue, null, 4, 4,
-                plain.withExtras(new ImageParams.Extras(0, 1, false, 1, 0.35, 0.1, 0, 0, new float[0])))[0]);
+                plain.withExtras(ImageParams.NO_EXTRAS.withColourFilter(1, 0.35, 0.1)))[0]);
         assertTrue(filtered < base - 20, base + " -> " + filtered);
     }
 
@@ -294,6 +371,29 @@ class ImagePipelineTest {
         assertEquals(16, size[0]);
         assertEquals(8, size[1]);
         assertEquals(0x33, red(back[0]), 6);
+    }
+
+    @Test
+    void exifSaysWhetherTheFlashFired() {
+        var off = new ExifWriter.Data("SONY", "ILCE-7M4", "Sony", "FE 85mm F1.8", "Tester", "2026:11:05 12:00:00",
+                1 / 250.0, 1.8, 400, 85, 85, 3, 0, 5, false, 16, 8);
+        var on = new ExifWriter.Data("SONY", "ILCE-7M4", "Sony", "FE 85mm F1.8", "Tester", "2026:11:05 12:00:00",
+                1 / 250.0, 1.8, 400, 85, 85, 3, 0, 5, false, 16, 8, true);
+        assertEquals(0x10, flashTag(ExifWriter.tiff(off)));
+        assertEquals(0x09, flashTag(ExifWriter.tiff(on)));
+    }
+
+    /** Value of the EXIF Flash tag (0x9209, SHORT) in a TIFF block of either byte order. */
+    private static int flashTag(byte[] tiff) {
+        boolean le = tiff[0] == 'I';
+        for (int i = 8; i + 12 <= tiff.length; i += 2) {
+            int tag = le ? (tiff[i] & 255 | (tiff[i + 1] & 255) << 8) : ((tiff[i] & 255) << 8 | tiff[i + 1] & 255);
+            int type = le ? (tiff[i + 2] & 255) : (tiff[i + 3] & 255);
+            if (tag == 0x9209 && type == 3) {
+                return le ? (tiff[i + 8] & 255 | (tiff[i + 9] & 255) << 8) : ((tiff[i + 8] & 255) << 8 | tiff[i + 9] & 255);
+            }
+        }
+        return -1;
     }
 
     @Test

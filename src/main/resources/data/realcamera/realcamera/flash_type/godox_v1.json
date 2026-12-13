@@ -4,5 +4,7 @@
   "recycle_s": 1.5,
   "hss": true,
   "capacity": 480,
-  "model": "realcamera:item/flash/godox_v1"
+  "model": "realcamera:item/flash/godox_v1",
+  "zoom_min_mm": 28,
+  "zoom_max_mm": 105
 }

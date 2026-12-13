@@ -4,5 +4,7 @@
   "recycle_s": 2.0,
   "hss": true,
   "capacity": 200,
-  "model": "realcamera:item/flash/fuji_ef60"
+  "model": "realcamera:item/flash/fuji_ef60",
+  "zoom_min_mm": 24,
+  "zoom_max_mm": 200
 }

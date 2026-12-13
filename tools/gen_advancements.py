@@ -5,7 +5,7 @@ merged into the lang files. Run from the project root: python3 tools/gen_advance
 
 Triggers: realcamera:photo_taken (conditions: entity, min_stars, phenomenon, biome, dimension, flag, shot{...})
 and realcamera:event (event name + min count: prints, frames_hung, film_developed, edits, commissions,
-commission_tier, shutter_count, journal_creatures, journal_biomes, journal_phenomena).
+commission_tier, shutter_count, focus_stacks, journal_creatures, journal_biomes, journal_phenomena).
 """
 import json
 import os
@@ -47,6 +47,12 @@ ADV = [
      ("Three Stars", "Take a 3-star photo"), ("Три звезды", "Сделайте снимок на 3 звезды")),
     ("portrait", "three_stars", "minecraft:player_head", "goal", photo(entity="minecraft:villager", min_stars=3, max_aperture=2.0),
      ("Portraitist", "A 3-star villager portrait at f/2 or wider"), ("Портретист", "Портрет жителя на 3 звезды при f/2 или светлее")),
+    ("bokeh", "three_stars", "minecraft:pink_petals", "task", photo(flag="bokeh"),
+     ("Creamy", "A sharp subject against a strongly blurred background"),
+     ("Сливочное боке", "Резкий объект на сильно размытом фоне")),
+    ("night_bokeh", "bokeh", "minecraft:lantern", "goal", photo(flag="night_bokeh"),
+     ("City Lights", "Blur lamps or fires into bokeh discs at night"),
+     ("Огни в боке", "Размойте фонари или огни в диски боке ночью")),
     ("warden", "three_stars", "minecraft:sculk_shrieker", "challenge",
      photo(entity="minecraft:warden", min_stars=3, flag="electronic"),
      ("Shh, Warden", "A 3-star photo of the Warden with the silent electronic shutter"),
@@ -74,6 +80,9 @@ ADV = [
      ("Moment Catcher", "Photograph a lightning strike"), ("Ловец моментов", "Снимите удар молнии")),
     ("underwater", "root", "minecraft:heart_of_the_sea", "task", photo(flag="underwater"),
      ("Splash Housing", "Take a photo under water"), ("Подводный мир", "Сделайте снимок под водой")),
+    ("through_water", "underwater", "minecraft:prismarine_crystals", "task", photo(flag="through_water"),
+     ("Through the Looking Glass", "Photograph through the water's surface from above"),
+     ("Сквозь воду", "Снимите сквозь поверхность воды сверху")),
     ("flash", "root", "minecraft:glowstone_dust", "task", photo(flag="flash"),
      ("Pop!", "Take a photo with a flash"), ("Вспышка!", "Сделайте снимок со вспышкой")),
     ("fisheye", "root", "minecraft:spider_eye", "task", photo(flag="fisheye"),
@@ -88,6 +97,8 @@ ADV = [
      ("Big Negative", "Take a photo on medium format"), ("Большой кадр", "Снимите на средний формат")),
     ("editor", "root", "realcamera:computer", "task", event("edits"),
      ("Retoucher", "Save an edited photo on the computer"), ("Ретушёр", "Сохраните обработанный снимок на компьютере")),
+    ("focus_stack", "editor", "minecraft:spyglass", "goal", event("focus_stacks"),
+     ("Stacked", "Fuse a focus stack on the computer"), ("Склейка по фокусу", "Склейте серию сдвига фокуса на компьютере")),
     ("mechanical", "root", "minecraft:clock", "challenge", event("shutter_count", 100000),
      ("Mechanical", "100,000 shutter actuations on one camera"), ("Механический", "100 000 срабатываний затвора одной камеры")),
     ("nether", "root", "minecraft:netherrack", "task", photo(dimension="minecraft:the_nether"),

@@ -10,7 +10,7 @@ import net.minecraft.network.codec.StreamCodec;
 /**
  * A physical print of a photo.
  *
- * @param missingInks bit mask (1=C, 2=M, 4=Y, 8=K) of cartridges that were empty when printed
+ * @param missingInks bit mask (1=C, 2=M, 4=Y, 8=K) of channels that ran out while printing
  */
 public record PrintData(PhotoMeta photo, String paperSize, String finish, int missingInks, String caption) {
     public static final Codec<PrintData> CODEC = RecordCodecBuilder.create(i -> i.group(

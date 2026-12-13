@@ -115,10 +115,12 @@ F120_66 = (56.0, 56.0)
 
 def body(key, name, brand, make, model, tier, btype, mount, sensor, mp, iso, dr, noise, vf, shutter, af, ibis,
          battery, cards, sealing, profiles, flash=(0, 1 / 200), film=None, fixed_lens=None, look=None, drain=1.0,
-         cipa=None, shutter_extra=None, film_extra=None):
+         cipa=None, shutter_extra=None, film_extra=None, af_points=None):
     """
     sensor: (w, h); iso: (base, min, max); noise: (luma, chroma); shutter: (mech_min, elec_min, max, life, sound,
     readout_ms, burst_mech, burst_elec, buffer, efcs); af: (speed, low_light_ev, detect); look: model style/colours.
+    af_points: (rows, u, v) of the AF sensor behind an optical finder: points per row from the top, and how far
+    from the middle the outer columns and rows are (frame coordinates -1..1).
     cipa: CIPA shots per charge (viewfinder use) -> battery_drain = battery capacity / cipa.
     shutter_extra: e.g. {"leaf": True} or {"full_mech": False}; film_extra: {"modes": [...], "meter": "...", "iso_dial": "..."}.
     """
@@ -144,6 +146,8 @@ def body(key, name, brand, make, model, tier, btype, mount, sensor, mp, iso, dr,
         "model": rc(f"item/body/{key}"),
         "flash": {"built_in_gn": flash[0], "sync": flash[1]},
     }
+    if af_points:
+        spec["af"]["points"] = {"rows": list(af_points[0]), "u": af_points[1], "v": af_points[2]}
     if shutter_extra:
         spec["shutter"].update(shutter_extra)
     if film:
@@ -190,6 +194,7 @@ BODIES = [
     body("nikon_d3500", "Nikon D3500", "Nikon", "NIKON CORPORATION", "NIKON D3500", "entry", "dslr", "nikon_f", APSC, 24.2,
          (100, 100, 25600), 13.5, (1.15, 1.1), "ovf", (S4000, S4000, 30, 100000, "dslr", 0, 5, 5, 100, False),
          (0.75, -0.5, "none"), 0, "en_el14a", ["sd"], 0, "nikon", (12, 1 / 200),
+         af_points=((1, 3, 3, 3, 1), 0.48, 0.30),
          look=look("dslr", "NIKON", (200, 40, 30), "D3500"), cipa=1550),
     body("nikon_z50ii", "Nikon Z50II", "Nikon", "NIKON CORPORATION", "NIKON Z50_2", "entry", "mirrorless", "nikon_z", APSC, 20.9,
          (100, 100, 51200), 13.0, (1.1, 1.05), "evf", (S4000, S4000, 30, 150000, MIRRORLESS, 40, 11, 30, 100, True),
@@ -215,10 +220,12 @@ BODIES = [
     body("canon_eos_250d", "Canon EOS 250D", "Canon", "Canon", "Canon EOS 250D", "entry", "dslr", "canon_ef", APSC_CANON, 24.1,
          (100, 100, 25600), 12.5, (1.2, 1.15), "ovf", (S4000, S4000, 30, 100000, "dslr", 0, 5, 5, 40, False),
          (0.75, -0.5, "none"), 0, "lp_e17", ["sd"], 0, "canon", (9.8, 1 / 200),
+         af_points=((1, 2, 3, 2, 1), 0.44, 0.30),
          look=look("dslr", "Canon", (200, 30, 30), "250D"), cipa=1070),
     body("canon_eos_5d4", "Canon EOS 5D Mark IV", "Canon", "Canon", "Canon EOS 5D Mark IV", "pro", "dslr", "canon_ef", (36.0, 24.0), 30.4,
          (100, 100, 32000), 13.6, (1.0, 1.0), "ovf", (S8000, S8000, 30, 150000, "dslr", 0, 7, 7, 21, False),
          (1.0, -3, "face"), 0, "lp_e6nh", ["cf", "sd"], 2, "canon", (0, 1 / 200),
+         af_points=((11, 13, 13, 13, 11), 0.56, 0.34),
          look=look("dslr", "Canon", (200, 30, 30), "5D IV"), cipa=900),
     body("canon_eos_r50", "Canon EOS R50", "Canon", "Canon", "Canon EOS R50", "entry", "mirrorless", "canon_rf", APSC_CANON, 24.2,
          (100, 100, 32000), 12.5, (1.15, 1.1), "evf", (S4000, S8000, 30, 100000, MIRRORLESS, 40, 12, 15, 28, True),
@@ -306,7 +313,8 @@ BODIES = [
     body("contax_t2", "Contax T2", "Contax", "KYOCERA", "CONTAX T2", "pro", "film_compact", "fixed", F135, 24.0,
          (100, 25, 5000), 12.0, (0, 0), "ovf", (1 / 500, 1 / 500, 8, 50000, "leaf", 0, 1.5, 1.5, 1, False),
          (0.5, -12, "none"), 0, "cr2_lithium", [], 0, "", (8, 1 / 500), film=("135", False), drain=0.5,
-         fixed_lens="contax_t2_sonnar_38", look=look("compact", "CONTAX", (200, 160, 60), "T2", top=TITAN, body_c=TITAN), shutter_extra={"leaf": True}, film_extra={"modes": ["p", "a"], "iso_dial": "dx"}),
+         fixed_lens="contax_t2_sonnar_38", af_points=((1,), 0, 0),
+         look=look("compact", "CONTAX", (200, 160, 60), "T2", top=TITAN, body_c=TITAN), shutter_extra={"leaf": True}, film_extra={"modes": ["p", "a"], "iso_dial": "dx"}),
 ]
 
 # ----------------------------------------------------------------------------- lenses
@@ -314,12 +322,14 @@ BODIES = [
 
 def lens(key, name, brand, exif, mount, circle, focal, aperture, min_ap, min_focus, motor, af_speed, ois, blades,
          vig, sharp, dist, ca, flare, filter_mm, dims, look="black", rounded=True, bokeh="smooth", tc=False,
-         projection="rectilinear", tilt_shift=None, max_mag=0.0, tier="mid", character=None, transmission=None, loca=None):
+         projection="rectilinear", tilt_shift=None, max_mag=0.0, tier="mid", character=None, transmission=None, loca=None,
+         anamorphic=None):
     """focal: (min, max); aperture: (wide, tele); dist: (wide, tele); dims: (length mm, diameter mm).
 
     character: out-of-focus character, any of spherical (-1..1), field_curvature (mm at the image circle's corner),
     apodization (0..1, STF), obstruction (0..0.6, mirror lens), soft (0..1, soft-focus glow); transmission: light lost in the glass (EV, T-stop minus
-    f-stop); loca: axial colour relative to a typical lens (0 = apochromatic)."""
+    f-stop); loca: axial colour relative to a typical lens (0 = apochromatic); anamorphic: horizontal squeeze factor
+    (1.33: the picture is 1.33x wider than a spherical lens of the same focal length gives, oval bokeh, streak flares)."""
     optics = {"blades": blades, "rounded": rounded, "vignetting_ev": vig, "sharpness": sharp,
               "distortion_wide": dist[0], "distortion_tele": dist[1], "ca_px": ca, "flare": flare, "bokeh": bokeh}
     if projection != "rectilinear":
@@ -335,6 +345,8 @@ def lens(key, name, brand, exif, mount, circle, focal, aperture, min_ap, min_foc
         optics["transmission_loss_ev"] = transmission
     if loca is not None:
         optics["loca"] = loca
+    if anamorphic:
+        optics["anamorphic"] = anamorphic
     spec = {
         "brand": brand, "exif_lens_model": exif, "mount": rc(mount), "image_circle": circle,
         "focal_min": focal[0], "focal_max": focal[1], "aperture_wide": aperture[0], "aperture_tele": aperture[1],
@@ -346,7 +358,7 @@ def lens(key, name, brand, exif, mount, circle, focal, aperture, min_ap, min_foc
     label = f"{focal[0]}-{focal[1]}" if zoom else f"{focal[0]}"
     return {"key": key, "name": name, "spec": spec, "tier": tier, "zoom": zoom, "label": label,
             "length": dims[0], "diameter": dims[1], "look": look, "fixed": mount == "fixed",
-            "kind": "mirror" if (character or {}).get("obstruction", 0) > 0 else
+            "kind": "anamorphic" if anamorphic else "mirror" if (character or {}).get("obstruction", 0) > 0 else
             "fisheye" if projection != "rectilinear" else "tilt_shift" if tilt_shift else
             "macro" if max_mag >= 0.5 else "vintage" if motor == "none" else "zoom" if zoom else "prime"}
 
@@ -434,6 +446,16 @@ LENSES = [
          ST, 1.0, 0, 9, 1.2, 1.0, (-0.02, -0.02), 1.0, 0.5, 43, (52, 60), look="fuji", tier="entry", max_mag=0.13),
     lens("fuji_xf_56_f12", "Fujifilm XF 56mm F1.2 R WR", "Fujifilm", "XF56mmF1.2 R WR", "fuji_x", "apsc", (56, 56), (1.2, 1.2), 16, 0.5,
          L, 1.0, 0, 11, 1.3, 1.1, (0.0, 0.0), 0.8, 0.45, 67, (76, 73), look="fuji", tier="mid", max_mag=0.14),
+    # anamorphic (issue #22): SIRUI 50mm F1.8 1.33x for APS-C, manual focus, 67 mm filter, 0.85 m close focus
+    lens("sirui_50_f18_anamorphic_x", "SIRUI 50mm F1.8 1.33x Anamorphic (Fujifilm X)", "SIRUI", "50mm F1.8 1.33x Anamorphic", "fuji_x", "apsc",
+         (50, 50), (1.8, 1.8), 16, 0.85, N, 0, 0, 13, 1.4, 0.92, (0.0, 0.0), 1.3, 0.9, 67, (95, 72), look="black", tier="mid",
+         character={"spherical": 0.25}, anamorphic=1.33),
+    lens("sirui_50_f18_anamorphic_e", "SIRUI 50mm F1.8 1.33x Anamorphic (Sony E)", "SIRUI", "50mm F1.8 1.33x Anamorphic", "sony_e", "apsc",
+         (50, 50), (1.8, 1.8), 16, 0.85, N, 0, 0, 13, 1.4, 0.92, (0.0, 0.0), 1.3, 0.9, 67, (95, 72), look="black", tier="mid",
+         character={"spherical": 0.25}, anamorphic=1.33),
+    lens("sirui_50_f18_anamorphic_z", "SIRUI 50mm F1.8 1.33x Anamorphic (Nikon Z)", "SIRUI", "50mm F1.8 1.33x Anamorphic", "nikon_z", "apsc",
+         (50, 50), (1.8, 1.8), 16, 0.85, N, 0, 0, 13, 1.4, 0.92, (0.0, 0.0), 1.3, 0.9, 67, (95, 72), look="black", tier="mid",
+         character={"spherical": 0.25}, anamorphic=1.33),
     lens("fuji_xf_16_55_f28", "Fujifilm XF 16-55mm F2.8 R LM WR", "Fujifilm", "XF16-55mmF2.8 R LM WR", "fuji_x", "apsc", (16, 55), (2.8, 2.8), 22, 0.3,
          L, 1.0, 0, 9, 1.4, 1.1, (-0.05, 0.02), 0.8, 0.4, 77, (106, 83), look="fuji", tier="pro", max_mag=0.16),
     lens("fuji_xf_150_600", "Fujifilm XF 150-600mm F5.6-8 R LM OIS WR", "Fujifilm", "XF150-600mmF5.6-8 R LM OIS WR", "fuji_x", "apsc", (150, 600), (5.6, 8.0), 22, 2.4,

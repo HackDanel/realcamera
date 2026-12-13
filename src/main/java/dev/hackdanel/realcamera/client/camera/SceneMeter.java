@@ -68,10 +68,8 @@ public final class SceneMeter {
      * correctly for a point lit this dimly by the game must come out this much brighter than the game frame.
      */
     public static double gameLight(ClientLevel level, BlockPos pos) {
-        float sky = level.getBrightness(LightLayer.SKY, pos) * level.getSkyDarken(1f);
-        float block = level.getBrightness(LightLayer.BLOCK, pos);
-        float f = Math.max(sky, block) / 15f;
-        return 0.05 + 0.95 * f / (4 - 3 * f);
+        return dev.hackdanel.realcamera.processing.ShadeMap.levelGameLight(level.getBrightness(LightLayer.SKY, pos),
+                level.getBrightness(LightLayer.BLOCK, pos), level.getSkyDarken(1f));
     }
 
     /**
@@ -107,12 +105,8 @@ public final class SceneMeter {
 
     /** Scene EV at a position from its sky and block light levels. */
     public static double pointEv(ClientLevel level, BlockPos pos, double daylightEv, double ambientEv) {
-        int sky = level.getBrightness(LightLayer.SKY, pos);
-        int block = level.getBrightness(LightLayer.BLOCK, pos);
-        double b = block / 15.0;
-        double lum = Math.pow(2, daylightEv + skyFalloffEv(sky)) + Math.pow(2, 7) * b * b * b + Math.pow(2, ambientEv)
-                + Math.pow(2, -10);
-        return Math.log(lum) / Math.log(2);
+        return dev.hackdanel.realcamera.processing.ShadeMap.levelEv(level.getBrightness(LightLayer.SKY, pos),
+                level.getBrightness(LightLayer.BLOCK, pos), daylightEv, ambientEv);
     }
 
     /**

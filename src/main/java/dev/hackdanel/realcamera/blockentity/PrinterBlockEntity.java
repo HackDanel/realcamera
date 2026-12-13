@@ -194,7 +194,7 @@ public class PrinterBlockEntity extends MachineBlockEntity {
             int need = (int) Math.ceil(coverage[c] * paper.inkCost());
             ItemStack cart = items.getStackInSlot(SLOT_INK_FIRST + c);
             int have = cart.isEmpty() ? 0 : InkCartridgeItem.ink(cart);
-            if (have < need || cart.isEmpty()) {
+            if (need > 0 && (have < need || cart.isEmpty())) {
                 missing |= INK_BITS[c];
             }
             if (!cart.isEmpty() && need > 0) {

@@ -17,6 +17,16 @@ sourceSets.main.resources {
     exclude("src/generated/**/.cache")
 }
 
+// The unattended in-game test scenarios: part of the mod only in runClientAutotest, never in the released jar.
+sourceSets {
+    autotest {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+// 'build' compiles them too, so they cannot silently fall behind the mod's code
+tasks.named('check') { dependsOn 'compileAutotestJava' }
+
 repositories {
     exclusiveContent {
         forRepository {
@@ -51,6 +61,17 @@ neoForge {
         minecraftVersion = project.parchment_minecraft_version
     }
 
+    mods {
+        "${mod_id}" {
+            sourceSet(sourceSets.main)
+        }
+        // the same mod with the test scenarios inside
+        realcameraWithAutotest {
+            sourceSet(sourceSets.main)
+            sourceSet(sourceSets.autotest)
+        }
+    }
+
     runs {
         client {
             client()
@@ -67,6 +88,8 @@ neoForge {
         // Unattended capture check: ./gradlew runClientAutotest
         clientAutotest {
             client()
+            sourceSet = sourceSets.autotest
+            loadedMods = [mods.realcameraWithAutotest]
             gameDirectory = project.file('run-autotest')
             systemProperty 'realcamera.autotest', project.findProperty('autotest') ?: 'stage1'
             systemProperty 'realcamera.fastLab', 'true'
@@ -96,14 +119,13 @@ neoForge {
         }
 
         configureEach {
+            if (name != 'clientAutotest') {
+                loadedMods = [mods."${project.mod_id}"]
+            }
             systemProperty 'forge.logging.markers', 'REGISTRIES'
+            // -Pprofile=true: every shot's stages, times and memory in the log
+            systemProperty 'realcamera.profile', project.findProperty('profile') ?: 'false'
             logLevel = org.slf4j.event.Level.DEBUG
-        }
-    }
-
-    mods {
-        "${mod_id}" {
-            sourceSet(sourceSets.main)
         }
     }
 
@@ -152,6 +174,8 @@ test {
     // unit tests run inside a game environment with its own working directory
     systemProperty 'realcamera.projectDir', projectDir.absolutePath
     maxHeapSize = '3g' // the 4K pipeline benchmark
+    // the benchmark only runs on request: -Prealcamera.benchmark=true
+    systemProperty 'realcamera.benchmark', project.findProperty('realcamera.benchmark') ?: 'false'
 }
 
 // Copy Sodium + Iris into every client run directory. Skip with -PnoShaders (then delete the jars

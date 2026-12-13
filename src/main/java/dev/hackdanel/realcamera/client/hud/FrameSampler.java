@@ -138,7 +138,7 @@ public final class FrameSampler {
             return -1;
         }
         double tanV = Math.tan(Math.toRadians(Viewfinder.sensorVfov()) / 2);
-        double halfH = pxPerTan * tanV, halfW = halfH * Viewfinder.sensor().aspect();
+        double halfH = pxPerTan * tanV, halfW = halfH * Viewfinder.frameAspect();
         double px = w / 2.0 + u * halfW, py = h / 2.0 + v * halfH; // rows are bottom-up
         int cells = (int) Math.max(3, Math.round(radius * halfH / block)); // cells from the centre to the edge
         int x0 = (int) Math.round(px) - cells * block, y0 = (int) Math.round(py) - cells * block;

@@ -30,9 +30,13 @@ The system Java may be newer than 21; Gradle downloads JDK 21 itself (foojay too
 - `./gradlew build` — jar in `build/libs/`
 - `./gradlew test` — JUnit tests (pure-Java optics and image pipeline, catalog consistency, analysis records); they run
   in the NeoForge unit-test environment, the project dir comes in as `realcamera.projectDir`
+- the 4K pipeline benchmark is skipped unless `-Prealcamera.benchmark=true`
+- CI (`.github/workflows/build.yml`): `./gradlew build`, and `python3 tools/check_generated.py` — fails when committed
+  files differ from the generators' output (PNGs compared by pixels, `.ogg` not compared); needs a clean `src/`
 - single test: `./gradlew test --tests 'dev.hackdanel.realcamera.processing.ImagePipelineTest'` (append `.methodName` for one method)
 - `./gradlew runClient` / `runClient2` (second client, nick Player2) / `runServer` (the owner must set `eula=true` in `run/eula.txt` themselves — do not do it for them)
-- `./gradlew runClientAutotest -Pautotest=stage1|…|stage7|dof`, and `-Pautotest=stage8 -Pviewer=jei|emi|rei` — unattended end-to-end run in `run-autotest/`: creates a world, builds a scene, shoots, prints, etc. Results are `[autotest] PASS/FAIL` log lines; screenshots go to `run-autotest/screenshots/autotest/`, photos to `run-autotest/screenshots/realcamera/<date>/`. Check results visually by reading those images. The autotest window must not be touched while it runs.
+- `./gradlew runClientAutotest -Pautotest=stage1|…|stage7|dof`, and `-Pautotest=stage8 -Pviewer=jei|emi|rei` — unattended end-to-end run in `run-autotest/`: creates a world, builds a scene, shoots, prints, etc. Results are `[autotest] PASS/FAIL` log lines; screenshots go to `run-autotest/screenshots/autotest/`, photos to `run-autotest/screenshots/realcamera/<date>/`. Check results visually by reading those images. The autotest window must not be touched while it runs. The scenarios live in their own source set
+  (`src/autotest/java`): compiled by `build`, loaded only by this run, not in the released jar.
 - `-Pviewer=jei|emi|rei` puts that recipe viewer on the dev runtime classpath (any run task); plugins live in
   `client/compat/` and share `RecipeViews`
 - `-PcaptureWarmup=N` changes warm-up frames for capture in the autotest run; `-PnoShaders` skips copying Sodium/Iris into run dirs. Iris shaders on/off for the autotest: `run-autotest/config/iris.properties`.
@@ -86,7 +90,10 @@ dispatched via `ClientBridge.handlePayload`.
    and light curve averaged over all surfaces in the frame (`Viewfinder.developEv/developGameLight`, Shot.sceneEv/gameLight;
    the meter needle `Exposure.Result.delta` stays the reflected reading). Then `processing/ShadeMap` puts each region at
    its real light (2^(EV here - ref) / game light ratio: shade 2-3 stops darker than the game's flat curve) — photo:
-   192-wide ray grid (`CameraRays.grids()[4]`, edge-aware upsampled); EVF: `Viewfinder.shadeMap` 48-wide over the
+   per pixel from the `LightVolume` voxels (`processing/VoxelLight`: GPU depth → world point, normal from neighbouring
+   pixels snapped to an axis, same interpolation as the shader, `ShadeMap.levelEv/levelGameLight` via a 1/16-level
+   table; also the per-pixel light curve the flash reads), the 192-wide ray grid (`CameraRays.grids()[4]`, edge-aware
+   upsampled) beyond the box or without a recent box (volume ticks while any camera is raised, not with a pack); EVF: `Viewfinder.shadeMap` 48-wide over the
    frame x1.25, cast a quarter of its rows per tick in the orientation the pass began with, each cell with its distance;
    texture `LightMap` (R correction, G log distance) in `realcamera_evf`: every pixel is re-projected into the map by
    its depth and the camera's turn/move since (`MapRot*`/`MapShift`), and only cells at about its own distance count
@@ -108,6 +115,8 @@ dispatched via `ClientBridge.handlePayload`.
    GND, vignetting + correction, noise, clipping, WB, roll-off, profile. Parameters come from the same
    `PhotoCapture.digitalParams` as the photo; `processing/LiveView` is the Java reference of the shader (tested
    against the pipeline in `LiveViewTest`, also feeds the histogram) — change both together.
+   Optical-finder bodies measure only at their AF points (`optics/AfPoints`,
+   body `af.points`; the HUD draws the same list); subject detection there needs a point on the subject.
    AF rays hit block outlines (grass and flowers count). AF needs local contrast (`hud/FrameSampler.contrastAt`,
    the frame read back before the GUI): too little and the lens hunts and fails; it lands with a random error of
    a fraction of the wide-open depth of focus. AF-ON (R) is back-button focus. `client/render/DofPreview` blurs
@@ -133,7 +142,10 @@ dispatched via `ClientBridge.handlePayload`.
    its auto exposure, temporal accumulation and title timer (IterationT showed a grey frame with "Iteration 3.2.0");
    the frame is rendered at window size (taller FOV if the window is narrower than the sensor) and the centred crop
    with the sensor aspect is the photo (`fw/fh/cx/cy`).
-3. `processing/ImagePipeline` + `ImageParams` — pure Java (no Minecraft classes, unit-tested): exposure,
+3. `processing/ImagePipeline` + `ImageParams` — pure Java (no Minecraft classes, unit-tested). `developSensor` is
+   the list `SENSOR_STAGES` (name, condition, action) in the order of the light's path: a new stage goes there.
+   `processing/StageTimer` times each shot from capture to upload (`-Pprofile=true` logs it with memory as
+   `Shot stages …`). Does: exposure,
    DoF/bokeh, flash, motion blur, rolling shutter, distortion/CA, vignetting, wear, flare, noise, colour.
    `optics/` is pure Java too. Keep both packages free of game classes. Special optics: fisheyes render a capped
    wide rectilinear frame (`Optics.renderVfovDeg`) and `ImagePipeline.fisheye` remaps it; a shifted tilt-shift lens
@@ -178,6 +190,10 @@ dispatched via `ClientBridge.handlePayload`.
    seller (`Commission.TRADER`) and record sold pictures (`gameplay/SoldPhotos`, by original shot). The analysis
    biome is the focus point's (`PhotoMeta.sceneBiome`); frames developed while their author is offline are credited
    at login (`gameplay/PendingCredits`); lightning during an open shutter is added via `lightningStruck`.
+   Depth-of-field flags (`FrameAnalyzer.depthOfFieldFlags`, 24x16 outline rays, `Optics.blurredBackground`): `bokeh`
+   (sharp subject, ≥40% of the rest blurred by ≥1% of the frame height), `night_bokeh` (dark, ≥2 blurred cells at a
+   lamp), `through_water` (centre ray meets water before anything solid). `Commission.flag` orders them; a focus stack
+   sends its sources in `EditUploadBegin.stack` and counts `focus_stacks`.
 
 10. Flash in multiplayer: the `Shutter` packet carries the guide number the flash really gave (TTL power); the server
    clamps it to the flash spec and sends `FlashPop` (position above the lens, lens axis, GN) to players within 160
@@ -186,6 +202,28 @@ dispatched via `ClientBridge.handlePayload`.
    multiplicative scene brightening, source glare and an afterimage, drawn at `RenderGuiEvent.Pre` so shader packs do
    not matter. `PhotoCapture.remoteFlash` adds other photographers' flashes to an open exposure as a per-pixel light
    grid with shadows (`ImageParams.Extras.otherFlash`).
+   Own flash: the maths is `optics/FlashExposure` (TTL from a pre-flash over the 9x6 meter grid with surface angles,
+   each cell weighted by how close its return is to a subject at the focus distance — a plain average let the far
+   background burn the subject out by 1-4 EV; HSS, curtain, AUTO when the program speed is slower than the handheld
+   limit; balanced: the flash gives what the ambient exposure leaves missing, a fill a stop under when the ambient is
+   right). Colour: with the own flash the frame's neutral is flash light (`ImagePipeline.FLASH_K`, WB from it), the
+   ambient is tinted against it (`ambientTint`, stage "ambient colour"), auto WB leans to the flash by its share of the
+   subject's light (`PhotoCapture.autoWbK`): a torch-lit room stays orange, the flash-lit face does not. Auto ISO stays
+   at 400 or below while the flash is wanted (`Viewfinder.limits`; at ISO 6400 even 1/128 power burnt a subject at 3 m).
+   In P/A a front-curtain flash keeps the shutter at 1/60 or faster (rear curtain = slow sync). Zoom head: flash GN in
+   the JSON is the maker's at `zoom_max_mm`; the head follows the lens's 35 mm focal length within
+   `zoom_min_mm..zoom_max_mm` (`FlashExposure.gnAtZoom`, ~(z/max)^0.3; built-in flashes fixed at 28 mm) and its beam
+   covers that lens's frame (`cone(cos, zoomMm)`). Room bounce (`FlashExposure.bounce`, one-bounce integrating sphere
+   from the pre-flash cells within 16 m) is added everywhere alike, shadows too. The flash reads the surface colour
+   without the hue of the game's light map (`ShadeMap.levelGameColour`, vanilla LightTexture: moonlight blue,
+   torchlight warm; per pixel from `VoxelLight.shade(..., colour)` → `Extras.lightColour`). Own-flash settings ride
+   in `Extras.head` (`ImageParams.FlashHead`). `-Pautotest=flash` shoots only the flash scenes of stage 3 (night
+   portrait before a far background, torch-lit room, white room). The light per
+   pixel is `processing/FlashLight` (10 cm above the lens, beam cone, real distance, Lambert
+   with the normal from `VoxelLight.View.surfaceNormal`: block faces snapped to an axis, crossed plants keep
+   their 45° — `blockNormal`, same rule in `realcamera_evf.fsh`), shadows from shadow rays on the ray grid
+   (`PhotoCapture.ownFlashShadow`, not applied to pixels nearer than the ray surface). The flash stage runs before the
+   exposure (light divided by the exposure multiplier, no frame copy), so GND and CPL dim it too.
 11. Shader packs: `mixin/client/IrisCenterDepthMixin` (@Pseudo, Iris optional) overwrites Iris's `centerDepthSmooth`
    with the lens focus distance while the camera is raised, so a pack's own DoF focuses with the lens.
    `client/render/ShaderCompat` (Iris API by reflection) — pack in use, shadow pass (level-stage
@@ -193,6 +231,21 @@ dispatched via `ClientBridge.handlePayload`.
    `DepthUpsampler.agrees`; the live DoF is off while untrusted), and `packRelight`: with a pack the photo is
    brightened from what the pack drew in the metered area vs the surfaces' reflectance (`PhotoCapture.Metering`),
    bounded to ±3 EV around the vanilla light curve. With a pack the capture does not resize the window (see 2).
+
+12. Quality settings (client config): `captureScale`, `captureAtWindowSize` (the no-resize path without a pack too),
+   `rayGrid`, `blurDevice` AUTO/GPU/CPU; AUTO decides once (`GpuBlur.decide`) and keeps it in `blurDeviceLearned`, so a
+   series never mixes paths. Timed long exposures develop at their nominal time (the accumulation overshoots by up to a
+   frame); only bulb uses the real one.
+
+13. Lens extras: worn lenses (`DAMAGE` on the lens stack) show dust specks inside bokeh discs (`BokehKernel.dust`, PCG
+   hash mirrored in `dof_bokeh.glsl` `rcDust`, seed `PhotoCapture.lensDustSeed`); spherical aberration shifts the focus
+   back on stopping down for ovf/rangefinder bodies (`Optics.stopDownFocusShiftMm`, `PhotoCapture.focusedAt`).
+   Anamorphic lenses (`optics.anamorphic`, squeeze): the frame is `OpticalChain.frameAspect()` = sensor aspect x squeeze
+   (use it, not `sensor().aspect()`, for anything about the field of view), discs are upright ovals
+   (`Character.squeeze`, kernel/drawBokeh/preview `Dust.z`), `ImagePipeline.anamorphicStreaks` draws blue lines.
+   Exposure bracketing: `aebShots/aebStep` settings, `Viewfinder.startBracket` (offsets `Exposure.bracketOffsetEv`; in M
+   with a set ISO the shutter steps), merged on the computer by the HDR button (`StackJob` hdr mode,
+   `processing/ExposureFusion`, Mertens with Laplacian pyramids).
 
 **Holding the camera.** `CameraBodyItem` has no vanilla use animation (SPYGLASS would win over the item's arm
 pose). `client/render/CameraItemExtensions`: third person returns the two-handed `CameraPose.ARM_POSE` (an
@@ -267,5 +320,8 @@ axis; 1 model unit ≈ 9 mm, shared mount point in `tools/gen_assets.py`).
 - `-Pautotest=pose`: strap (`strap_*.png`: kit zoom and Z9 + TC-2.0x + 600 mm seen through an invisible armour stand from
   front/side/three-quarter/back, sneaking, in a chestplate), two-handed pose, first-person raise, photos through
   GND/Black Mist/star.
-- `-Pautotest=dof`: grass meadow at f/1.8 for checking depth of field; `realcamera.debugDumps` writes
+- `-Pautotest=ev` (in `DofAutotest`): one P-mode shot every 25 ticks through dusk (daylight EV 12 to -2.5), logs
+  `EVSWEEP`; compare the brightness of the exported photos.
+- `-Pautotest=dof`: grass meadow at f/1.8 for checking depth of field (also stacks the focus shift series on a
+  computer); `realcamera.debugDumps` writes
   `raw_<ms>.jpg`/`depth_<ms>.jpg` per shot to `screenshots/realcamera_debug/`.

@@ -107,6 +107,177 @@ def icon(draw_fn, name):
               "models/item", name + ".json")
 
 
+# Banner cloth masks, drawn as the front face is seen (it is 20x40 texels).
+# name: ((x, y) on the 64x64 banner atlas, rows)
+BANNER_MASKS = {
+    # an eight-pointed aperture/sigil mark
+    "aperture_star": ((2, 5), (
+        "......#######.....",
+        "......#######.....",
+        "......#######.....",
+        "......#######.....",
+        "......#######.....",
+        "......#######.....",
+        "..##..#######..##.",
+        "..##..#######..##.",
+        "##################",
+        "##################",
+        "##################",
+        "##################",
+        "##################",
+        "##################",
+        "##################",
+        "##################",
+        "##################",
+        "....###########...",
+        "....###########...",
+        "....###########...",
+        "....###########...",
+        "..###############.",
+        "..###############.",
+        "..###############.",
+        "..###############.",
+        "..###############.",
+        "..###############.",
+        "....####...####...",
+        "....####...####...",
+        "......##...##.....",
+    )),
+    # the 1/125 shutter speed, one character under another
+    "shutter_125": ((6, 1), (
+        "######....",
+        "######....",
+        "...###....",
+        "...###....",
+        "...###....",
+        "#########.",
+        "#########.",
+        "..........",
+        ".....###..",
+        "....###...",
+        "....###...",
+        "...###....",
+        "..###.....",
+        "..###.....",
+        ".###......",
+        "..........",
+        "######....",
+        "######....",
+        "...###....",
+        "...###....",
+        "...###....",
+        "#########.",
+        "#########.",
+        "..........",
+        "#########.",
+        "#########.",
+        ".......##.",
+        "#########.",
+        "##........",
+        "#########.",
+        "#########.",
+        "..........",
+        "#########.",
+        "#########.",
+        "##........",
+        "#########.",
+        ".......##.",
+        "#########.",
+        "#########.",
+    )),
+}
+
+# 1/125 as a fraction, 10x13: the whole speed does not fit in one line on a shield or an icon
+SHUTTER_FRACTION = (
+    "....##....",
+    ".....#....",
+    ".....#....",
+    ".....#....",
+    "....###...",
+    "..........",
+    ".########.",
+    "..........",
+    "##.###.###",
+    ".#...#.#..",
+    ".#.###.###",
+    ".#.#.....#",
+    ".#.###.###",
+)
+
+# the shield shows only 10x20 texels, so its marks are drawn separately
+SHIELD_MASKS = {
+    "aperture_star": ((2, 5), (
+        "...####...",
+        "...####...",
+        "...####...",
+        "#..####..#",
+        "##########",
+        "##########",
+        "##########",
+        "##########",
+        "..######..",
+        "..######..",
+        ".########.",
+        ".########.",
+        ".########.",
+        "..##..##..",
+    )),
+    "shutter_125": ((2, 5), SHUTTER_FRACTION),
+}
+
+BANNER_ICONS = {  # ((x, y) on the 16x16 icon, rows)
+    "aperture_star": ((3, 4), (
+        "....##....",
+        "....##....",
+        ".#..##..#.",
+        "##########",
+        "##########",
+        "..######..",
+        ".########.",
+        ".########.",
+        "..##..##..",
+    )),
+    "shutter_125": ((3, 2), SHUTTER_FRACTION),
+}
+
+
+def stamp(img, at, rows, color):
+    px = img.load()
+    for y, row in enumerate(rows):
+        for x, bit in enumerate(row):
+            if bit == "#":
+                px[at[0] + x, at[1] + y] = color
+
+
+def banner_pattern_assets():
+    """White transparency masks for banners/shields plus stencilled item icons."""
+    ink = (44, 31, 25, 245)
+    paper = (224, 211, 177, 255)
+    edge = (116, 92, 65, 255)
+    white = (255, 255, 255, 255)
+
+    for name, (at, rows) in BANNER_MASKS.items():
+        banner = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+        stamp(banner, at, rows, white)
+        # like the vanilla masks: the back face (x 22..41) is the front (x 1..20) mirrored
+        back = banner.crop((1, 1, 21, 41)).transpose(Image.FLIP_LEFT_RIGHT)
+        banner.paste(back, (22, 1))
+        save_png(banner, "textures/entity/banner", name + ".png")
+
+        shield = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+        stamp(shield, *SHIELD_MASKS[name], white)
+        save_png(shield, "textures/entity/shield", name + ".png")
+
+        def item_icon(img, d, name=name):
+            d.polygon([(3, 1), (12, 1), (14, 3), (14, 13), (12, 15), (3, 15), (1, 13), (1, 3)],
+                      fill=paper, outline=edge)
+            d.line([(4, 2), (11, 2)], fill=(246, 238, 210, 255))
+            d.rectangle([3, 2, 4, 3], fill=(129, 77, 52, 255))
+            stamp(img, *BANNER_ICONS[name], ink)
+
+        icon(item_icon, "banner_pattern_" + name)
+
+
 def outline_rect(d, box, fill, edge):
     d.rectangle(box, fill=fill, outline=edge)
 
@@ -1606,6 +1777,7 @@ def main():
     stage5_assets()
     stage6_assets()
     stage7_assets()
+    banner_pattern_assets()
     print_model()
     sounds()
     print("assets written to", os.path.relpath(ASSETS, ROOT))

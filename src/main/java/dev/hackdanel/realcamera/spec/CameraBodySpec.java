@@ -2,8 +2,11 @@ package dev.hackdanel.realcamera.spec;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import dev.hackdanel.realcamera.optics.AfPoints;
 import dev.hackdanel.realcamera.registry.RCRegistries;
 import java.util.List;
+import java.util.Optional;
+import javax.annotation.Nullable;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 
@@ -12,7 +15,7 @@ public record CameraBodySpec(
         Info info,
         ResourceKey<MountSpec> mount,
         SensorSpec sensor,
-        String viewfinder,
+        Finder viewfinder,
         Shutter shutter,
         Af af,
         float ibisStops,
@@ -23,8 +26,8 @@ public record CameraBodySpec(
         List<ResourceKey<ColorProfileSpec>> colorProfiles,
         Flash flash,
         ResourceLocation model,
-        java.util.Optional<Film> film,
-        java.util.Optional<ResourceKey<LensSpec>> fixedLens
+        Optional<Film> film,
+        Optional<ResourceKey<LensSpec>> fixedLens
 ) {
     /** Compact cameras with a built-in lens (X100VI, Q3, T2): the lens is part of the body and cannot be removed. */
     public boolean hasFixedLens() {
@@ -91,7 +94,7 @@ public record CameraBodySpec(
         Shutter sh = shutter;
         if (sh.hasMechanical() && sh.fullMech()) out.add(0);
         if (sh.hasMechanical() && sh.efcs() && !sh.leaf()) out.add(1);
-        boolean electronic = !isFilm() && !"dslr".equals(info.type()) && sh.elecMin() > 0;
+        boolean electronic = !isFilm() && info.type() != BodyType.DSLR && sh.elecMin() > 0;
         if (electronic || out.isEmpty()) out.add(2);
         return out;
     }
@@ -122,13 +125,13 @@ public record CameraBodySpec(
     }
 
     /** Identity: brand, EXIF Make/Model written into exported JPEGs, tier and body type. */
-    public record Info(String brand, String exifMake, String exifModel, String tier, String type) {
+    public record Info(String brand, String exifMake, String exifModel, String tier, BodyType type) {
         public static final Codec<Info> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.STRING.fieldOf("brand").forGetter(Info::brand),
                 Codec.STRING.fieldOf("exif_make").forGetter(Info::exifMake),
                 Codec.STRING.fieldOf("exif_model").forGetter(Info::exifModel),
                 Codec.STRING.fieldOf("tier").forGetter(Info::tier),
-                Codec.STRING.fieldOf("type").forGetter(Info::type)
+                BodyType.CODEC.fieldOf("type").forGetter(Info::type)
         ).apply(i, Info::new));
     }
 
@@ -169,20 +172,42 @@ public record CameraBodySpec(
         }
     }
 
-    /** Autofocus: speed multiplier, lowest scene EV it still locks at, subject detection class. */
-    public record Af(float speed, float lowLightEv, String subjectDetect) {
+    private static final Codec<AfPoints> AF_POINTS = RecordCodecBuilder.<AfPoints>create(i -> i.group(
+            Codec.INT.listOf().fieldOf("rows").forGetter(AfPoints::rows),
+            Codec.FLOAT.fieldOf("u").forGetter(AfPoints::u),
+            Codec.FLOAT.fieldOf("v").forGetter(AfPoints::v)
+    ).apply(i, AfPoints::new)).validate((AfPoints p) ->
+            // an empty layout would leave the viewfinder without a selectable point
+            !p.rows().isEmpty() && p.rows().stream().allMatch(n -> n > 0)
+                    && p.u() >= 0 && p.u() <= 1 && p.v() >= 0 && p.v() <= 1
+                    ? com.mojang.serialization.DataResult.success(p)
+                    : com.mojang.serialization.DataResult.error(() -> "AF points need at least one row, each with at least "
+                            + "one point, and u/v within 0..1: " + p));
+
+    /**
+     * Autofocus: speed multiplier, lowest scene EV it still locks at, subject detection class, AF point layout
+     * (optical-finder bodies only).
+     */
+    public record Af(float speed, float lowLightEv, String subjectDetect, Optional<AfPoints> points) {
         public static final Codec<Af> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.FLOAT.optionalFieldOf("speed", 1f).forGetter(Af::speed),
                 Codec.FLOAT.optionalFieldOf("low_light_ev", -3f).forGetter(Af::lowLightEv),
-                Codec.STRING.optionalFieldOf("subject_detect", "none").forGetter(Af::subjectDetect)
+                Codec.STRING.optionalFieldOf("subject_detect", "none").forGetter(Af::subjectDetect),
+                AF_POINTS.optionalFieldOf("points").forGetter(Af::points)
         ).apply(i, Af::new));
+    }
+
+    /** The AF points of an optical-finder body that has AF; null when the camera focuses on the sensor. */
+    @Nullable
+    public AfPoints afPoints() {
+        return viewfinder == Finder.OVF && af.speed() > 0 ? af.points().orElse(AfPoints.DEFAULT) : null;
     }
 
     public static final Codec<CameraBodySpec> CODEC = RecordCodecBuilder.create(i -> i.group(
             Info.CODEC.fieldOf("info").forGetter(CameraBodySpec::info),
             ResourceKey.codec(RCRegistries.MOUNT).fieldOf("mount").forGetter(CameraBodySpec::mount),
             SensorSpec.CODEC.fieldOf("sensor").forGetter(CameraBodySpec::sensor),
-            Codec.STRING.fieldOf("viewfinder").forGetter(CameraBodySpec::viewfinder),
+            Finder.CODEC.fieldOf("viewfinder").forGetter(CameraBodySpec::viewfinder),
             Shutter.CODEC.fieldOf("shutter").forGetter(CameraBodySpec::shutter),
             Af.CODEC.fieldOf("af").forGetter(CameraBodySpec::af),
             Codec.FLOAT.optionalFieldOf("ibis_stops", 0f).forGetter(CameraBodySpec::ibisStops),

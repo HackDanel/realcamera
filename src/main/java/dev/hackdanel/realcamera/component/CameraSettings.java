@@ -14,7 +14,7 @@ import net.minecraft.network.codec.StreamCodec;
  * isoIndex -1 = Auto ISO; evComp is in 1/3 EV; focal 0 = lens minimum; afX/afY are the AF point in
  * frame coordinates (-1..1).
  */
-public record CameraSettings(int mode, int shutterIndex, int apertureIndex, int isoIndex, int evComp, int whiteBalance, int kelvin, int metering, int focusMode, float focusDistance, float focal, int quality, int profile, int disp, int selectedParam, int shutterType, int drive, int fileFormat, int afArea, float afX, float afY, boolean subjectDetect, boolean peaking, boolean stabilization, int cropMode, boolean lensCorrection, int flashMode, int flashComp, float tilt, float shift, boolean longExposureNr, int focusShots, int focusStep) {
+public record CameraSettings(int mode, int shutterIndex, int apertureIndex, int isoIndex, int evComp, int whiteBalance, int kelvin, int metering, int focusMode, float focusDistance, float focal, int quality, int profile, int disp, int selectedParam, int shutterType, int drive, int fileFormat, int afArea, float afX, float afY, boolean subjectDetect, boolean peaking, boolean stabilization, int cropMode, boolean lensCorrection, int flashMode, int flashComp, float tilt, float shift, boolean longExposureNr, int focusShots, int focusStep, int aebShots, int aebStep) {
     public static final int MODE_AUTO = 0, MODE_P = 1, MODE_A = 2, MODE_S = 3, MODE_M = 4, MODE_COUNT = 5;
     public static final int FOCUS_AFS = 0, FOCUS_AFC = 1, FOCUS_MF = 2, FOCUS_COUNT = 3;
     public static final int METER_MATRIX = 0, METER_CENTER = 1, METER_SPOT = 2, METER_COUNT = 3;
@@ -34,7 +34,7 @@ public record CameraSettings(int mode, int shutterIndex, int apertureIndex, int 
     /** Flash: off, fill (every shot), rear-curtain sync, auto (only when dark). */
     public static final int FLASH_OFF = 0, FLASH_FILL = 1, FLASH_REAR = 2, FLASH_AUTO = 3, FLASH_MODE_COUNT = 4;
 
-    public static final CameraSettings DEFAULT = new CameraSettings(MODE_P, 24, 12, -1, 0, WB_AUTO, 5500, METER_MATRIX, FOCUS_AFS, 3f, 0f, QUALITY_FINE, 0, DISP_FULL, PARAM_SHUTTER, SHUTTER_MECH, DRIVE_SINGLE, FORMAT_JPEG, AF_WIDE, 0f, 0f, true, true, true, CROP_AUTO, true, FLASH_OFF, 0, 0f, 0f, true, 0, 3);
+    public static final CameraSettings DEFAULT = new CameraSettings(MODE_P, 24, 12, -1, 0, WB_AUTO, 5500, METER_MATRIX, FOCUS_AFS, 3f, 0f, QUALITY_FINE, 0, DISP_FULL, PARAM_SHUTTER, SHUTTER_MECH, DRIVE_SINGLE, FORMAT_JPEG, AF_WIDE, 0f, 0f, true, true, true, CROP_AUTO, true, FLASH_OFF, 0, 0f, 0f, true, 0, 3, 0, 3);
 
     private record G0(int mode, int shutterIndex, int apertureIndex, int isoIndex, int evComp, int whiteBalance, int kelvin, int metering, int focusMode, float focusDistance, float focal, int quality, int profile, int disp, int selectedParam) {
         static final MapCodec<G0> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
@@ -77,23 +77,25 @@ public record CameraSettings(int mode, int shutterIndex, int apertureIndex, int 
         ).apply(i, G1::new));
     }
 
-    private record G2(int focusShots, int focusStep) {
+    private record G2(int focusShots, int focusStep, int aebShots, int aebStep) {
         static final MapCodec<G2> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
                 Codec.INT.optionalFieldOf("focus_shots", DEFAULT.focusShots()).forGetter(G2::focusShots),
-                Codec.INT.optionalFieldOf("focus_step", DEFAULT.focusStep()).forGetter(G2::focusStep)
+                Codec.INT.optionalFieldOf("focus_step", DEFAULT.focusStep()).forGetter(G2::focusStep),
+                Codec.INT.optionalFieldOf("aeb_shots", DEFAULT.aebShots()).forGetter(G2::aebShots),
+                Codec.INT.optionalFieldOf("aeb_step", DEFAULT.aebStep()).forGetter(G2::aebStep)
         ).apply(i, G2::new));
     }
 
     public static final Codec<CameraSettings> CODEC = Codec.mapPair(Codec.mapPair(G0.CODEC, G1.CODEC), G2.CODEC).xmap(
             p -> new CameraSettings(p.getFirst().getFirst().mode(), p.getFirst().getFirst().shutterIndex(), p.getFirst().getFirst().apertureIndex(), p.getFirst().getFirst().isoIndex(), p.getFirst().getFirst().evComp(), p.getFirst().getFirst().whiteBalance(), p.getFirst().getFirst().kelvin(), p.getFirst().getFirst().metering(), p.getFirst().getFirst().focusMode(), p.getFirst().getFirst().focusDistance(), p.getFirst().getFirst().focal(), p.getFirst().getFirst().quality(), p.getFirst().getFirst().profile(), p.getFirst().getFirst().disp(), p.getFirst().getFirst().selectedParam(),
                     p.getFirst().getSecond().shutterType(), p.getFirst().getSecond().drive(), p.getFirst().getSecond().fileFormat(), p.getFirst().getSecond().afArea(), p.getFirst().getSecond().afX(), p.getFirst().getSecond().afY(), p.getFirst().getSecond().subjectDetect(), p.getFirst().getSecond().peaking(), p.getFirst().getSecond().stabilization(), p.getFirst().getSecond().cropMode(), p.getFirst().getSecond().lensCorrection(), p.getFirst().getSecond().flashMode(), p.getFirst().getSecond().flashComp(), p.getFirst().getSecond().tilt(), p.getFirst().getSecond().shift(), p.getFirst().getSecond().longExposureNr(),
-                    p.getSecond().focusShots(), p.getSecond().focusStep()),
-            s -> Pair.of(Pair.of(new G0(s.mode, s.shutterIndex, s.apertureIndex, s.isoIndex, s.evComp, s.whiteBalance, s.kelvin, s.metering, s.focusMode, s.focusDistance, s.focal, s.quality, s.profile, s.disp, s.selectedParam), new G1(s.shutterType, s.drive, s.fileFormat, s.afArea, s.afX, s.afY, s.subjectDetect, s.peaking, s.stabilization, s.cropMode, s.lensCorrection, s.flashMode, s.flashComp, s.tilt, s.shift, s.longExposureNr)), new G2(s.focusShots, s.focusStep))).codec();
+                    p.getSecond().focusShots(), p.getSecond().focusStep(), p.getSecond().aebShots(), p.getSecond().aebStep()),
+            s -> Pair.of(Pair.of(new G0(s.mode, s.shutterIndex, s.apertureIndex, s.isoIndex, s.evComp, s.whiteBalance, s.kelvin, s.metering, s.focusMode, s.focusDistance, s.focal, s.quality, s.profile, s.disp, s.selectedParam), new G1(s.shutterType, s.drive, s.fileFormat, s.afArea, s.afX, s.afY, s.subjectDetect, s.peaking, s.stabilization, s.cropMode, s.lensCorrection, s.flashMode, s.flashComp, s.tilt, s.shift, s.longExposureNr)), new G2(s.focusShots, s.focusStep, s.aebShots, s.aebStep))).codec();
 
     public static final StreamCodec<ByteBuf, CameraSettings> STREAM_CODEC = new StreamCodec<>() {
         @Override
         public CameraSettings decode(ByteBuf buf) {
-            return new CameraSettings(buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readFloat(), buf.readFloat(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readFloat(), buf.readFloat(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), buf.readInt(), buf.readBoolean(), buf.readInt(), buf.readInt(), buf.readFloat(), buf.readFloat(), buf.readBoolean(), buf.readInt(), buf.readInt());
+            return new CameraSettings(buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readFloat(), buf.readFloat(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readFloat(), buf.readFloat(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), buf.readInt(), buf.readBoolean(), buf.readInt(), buf.readInt(), buf.readFloat(), buf.readFloat(), buf.readBoolean(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt());
         }
 
         @Override
@@ -131,139 +133,149 @@ public record CameraSettings(int mode, int shutterIndex, int apertureIndex, int 
             buf.writeBoolean(s.longExposureNr);
             buf.writeInt(s.focusShots);
             buf.writeInt(s.focusStep);
+            buf.writeInt(s.aebShots);
+            buf.writeInt(s.aebStep);
         }
     };
 
     public CameraSettings withMode(int v) {
-        return new CameraSettings(v, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep);
+        return new CameraSettings(v, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withShutterIndex(int v) {
-        return new CameraSettings(mode, v, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep);
+        return new CameraSettings(mode, v, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withApertureIndex(int v) {
-        return new CameraSettings(mode, shutterIndex, v, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep);
+        return new CameraSettings(mode, shutterIndex, v, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withIsoIndex(int v) {
-        return new CameraSettings(mode, shutterIndex, apertureIndex, v, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep);
+        return new CameraSettings(mode, shutterIndex, apertureIndex, v, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withEvComp(int v) {
-        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, v, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep);
+        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, v, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withWhiteBalance(int v) {
-        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, v, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep);
+        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, v, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withKelvin(int v) {
-        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, v, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep);
+        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, v, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withMetering(int v) {
-        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, v, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep);
+        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, v, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withFocusMode(int v) {
-        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, v, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep);
+        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, v, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withFocusDistance(float v) {
-        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, v, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep);
+        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, v, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withFocal(float v) {
-        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, v, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep);
+        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, v, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withQuality(int v) {
-        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, v, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep);
+        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, v, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withProfile(int v) {
-        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, v, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep);
+        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, v, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withDisp(int v) {
-        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, v, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep);
+        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, v, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withSelectedParam(int v) {
-        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, v, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep);
+        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, v, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withShutterType(int v) {
-        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, v, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep);
+        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, v, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withDrive(int v) {
-        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, v, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep);
+        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, v, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withFileFormat(int v) {
-        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, v, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep);
+        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, v, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withAfArea(int v) {
-        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, v, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep);
+        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, v, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withAfX(float v) {
-        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, v, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep);
+        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, v, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withAfY(float v) {
-        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, v, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep);
+        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, v, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withSubjectDetect(boolean v) {
-        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, v, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep);
+        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, v, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withPeaking(boolean v) {
-        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, v, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep);
+        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, v, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withStabilization(boolean v) {
-        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, v, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep);
+        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, v, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withCropMode(int v) {
-        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, v, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep);
+        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, v, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withLensCorrection(boolean v) {
-        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, v, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep);
+        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, v, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withFlashMode(int v) {
-        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, v, flashComp, tilt, shift, longExposureNr, focusShots, focusStep);
+        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, v, flashComp, tilt, shift, longExposureNr, focusShots, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withFlashComp(int v) {
-        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, v, tilt, shift, longExposureNr, focusShots, focusStep);
+        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, v, tilt, shift, longExposureNr, focusShots, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withTilt(float v) {
-        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, v, shift, longExposureNr, focusShots, focusStep);
+        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, v, shift, longExposureNr, focusShots, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withShift(float v) {
-        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, v, longExposureNr, focusShots, focusStep);
+        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, v, longExposureNr, focusShots, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withLongExposureNr(boolean v) {
-        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, v, focusShots, focusStep);
+        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, v, focusShots, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withFocusShots(int v) {
-        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, v, focusStep);
+        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, v, focusStep, aebShots, aebStep);
     }
 
     public CameraSettings withFocusStep(int v) {
-        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, v);
+        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, v, aebShots, aebStep);
+    }
+
+    public CameraSettings withAebShots(int v) {
+        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep, v, aebStep);
+    }
+
+    public CameraSettings withAebStep(int v) {
+        return new CameraSettings(mode, shutterIndex, apertureIndex, isoIndex, evComp, whiteBalance, kelvin, metering, focusMode, focusDistance, focal, quality, profile, disp, selectedParam, shutterType, drive, fileFormat, afArea, afX, afY, subjectDetect, peaking, stabilization, cropMode, lensCorrection, flashMode, flashComp, tilt, shift, longExposureNr, focusShots, focusStep, aebShots, v);
     }
 
     // compatibility helpers used across the code base

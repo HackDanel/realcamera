@@ -67,7 +67,10 @@ public class ComputerScreen extends AbstractContainerScreen<ComputerMenu> {
             else openEditor();
         })
                 .bounds(l + GRID_X, by, 50, 14).build();
-        Button copy = Button.builder(Component.translatable("gui.realcamera.computer.copy"), b -> action(Payloads.PC_COPY, 0))
+        Button copy = Button.builder(Component.translatable("gui.realcamera.computer.copy"), b -> {
+            if (stackPick.size() >= 2) stack(true); // the picked frames are an exposure bracket: HDR
+            else action(Payloads.PC_COPY, 0);
+        })
                 .bounds(l + GRID_X + 52, by, 50, 14).build();
         Button move = Button.builder(Component.translatable("gui.realcamera.computer.move"), b -> action(Payloads.PC_MOVE, 0))
                 .bounds(l + GRID_X + 104, by, 50, 14).build();
@@ -97,6 +100,11 @@ public class ComputerScreen extends AbstractContainerScreen<ComputerMenu> {
 
     /** Merges the Shift-picked frames into one picture sharp throughout (saved like an edit of the first). */
     private void stack() {
+        stack(false);
+    }
+
+    /** {@code hdr}: an exposure bracket fused into one picture with detail in the sky and the shadows (issue #24). */
+    private void stack(boolean hdr) {
         if (minecraft == null) return;
         List<PhotoMeta> frames = new java.util.ArrayList<>();
         for (UUID id : stackPick) {
@@ -107,9 +115,10 @@ public class ComputerScreen extends AbstractContainerScreen<ComputerMenu> {
         if (frames.size() < 2) return;
         int target = menu.isFilm(card) ? 1 - card : card;
         stackPick.clear();
-        dev.hackdanel.realcamera.client.editor.StackJob.start(frames, menu.pos(), target, key -> {
+        dev.hackdanel.realcamera.client.editor.StackJob.start(frames, menu.pos(), target, hdr, key -> {
             if (minecraft.player != null) minecraft.player.displayClientMessage(Component.translatable(key), true);
-            if ("gui.realcamera.computer.stacked".equals(key) && cardId() != null) CardListings.refresh(cardId());
+            if (("gui.realcamera.computer.stacked".equals(key) || "gui.realcamera.computer.hdr_merged".equals(key))
+                    && cardId() != null) CardListings.refresh(cardId());
         });
     }
 
@@ -173,7 +182,10 @@ public class ComputerScreen extends AbstractContainerScreen<ComputerMenu> {
         }
         if (actionButtons.length == 4) {
             boolean other = menu.cardId(1 - card) != null || !menu.machineItem(1 - card).isEmpty();
-            actionButtons[1].active = has && other && readable(1 - card);
+            boolean stacking = stackPick.size() >= 2;
+            actionButtons[1].active = stacking || (has && other && readable(1 - card));
+            actionButtons[1].setMessage(stacking ? Component.translatable("gui.realcamera.computer.hdr", stackPick.size())
+                    : Component.translatable("gui.realcamera.computer.copy"));
             actionButtons[2].active = has && other && readable(1 - card);
         }
         formatButton.active = cardId() != null && readable(card) && !menu.isFilm(card);

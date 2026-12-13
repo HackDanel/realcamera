@@ -13,9 +13,19 @@ import java.util.List;
  * Little-endian TIFF with IFD0 and an Exif sub-IFD.
  */
 public final class ExifWriter {
+    /** @param flashFired the own flash fired for this frame (EXIF tag Flash) */
     public record Data(String make, String model, String lensMake, String lensModel, String artist, String dateTime,
                        double exposureTime, double fNumber, int iso, double focalMm, int focal35, int program,
-                       double exposureBiasEv, int metering, boolean manualWhiteBalance, int width, int height) {}
+                       double exposureBiasEv, int metering, boolean manualWhiteBalance, int width, int height,
+                       boolean flashFired) {
+        /** Without a flash. */
+        public Data(String make, String model, String lensMake, String lensModel, String artist, String dateTime,
+                    double exposureTime, double fNumber, int iso, double focalMm, int focal35, int program,
+                    double exposureBiasEv, int metering, boolean manualWhiteBalance, int width, int height) {
+            this(make, model, lensMake, lensModel, artist, dateTime, exposureTime, fNumber, iso, focalMm, focal35, program,
+                    exposureBiasEv, metering, manualWhiteBalance, width, height, false);
+        }
+    }
 
     static final short BYTE = 1, ASCII = 2, SHORT = 3, LONG = 4, RATIONAL = 5, UNDEFINED = 7, SRATIONAL = 10;
 
@@ -83,7 +93,8 @@ public final class ExifWriter {
         exif.add(ascii(0x9003, d.dateTime()));
         exif.add(srational(0x9204, d.exposureBiasEv()));
         exif.add(shortVal(0x9207, d.metering()));
-        exif.add(shortVal(0x9209, 0x10)); // flash did not fire, compulsory suppression
+        // fired, compulsory flash mode / did not fire, compulsory suppression
+        exif.add(shortVal(0x9209, d.flashFired() ? 0x09 : 0x10));
         exif.add(rational(0x920A, d.focalMm()));
         exif.add(longVal(0xA002, d.width()));
         exif.add(longVal(0xA003, d.height()));

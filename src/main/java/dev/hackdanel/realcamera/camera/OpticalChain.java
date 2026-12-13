@@ -114,6 +114,14 @@ public record OpticalChain(CameraBodySpec body, LensSpec lens, @Nullable Adapter
      * Vertical field of view to render the frame with: the sensor's for normal lenses, a capped wide view for
      * fisheyes (remapped later), a slightly wider one for a shifted lens.
      */
+    /**
+     * Width : height of the picture: the sensor's, widened by an anamorphic lens's squeeze (a 3:2 sensor behind a
+     * 1.33x lens gives a 2:1 frame, issue #22). Everything about the field of view uses this, not the sensor's.
+     */
+    public float frameAspect() {
+        return sensor().aspect() * lens().optics().squeeze();
+    }
+
     public double renderVfovDeg(float focal, CameraSettings s) {
         return renderVfovDeg(focal, s, 1e9);
     }
@@ -203,7 +211,7 @@ public record OpticalChain(CameraBodySpec body, LensSpec lens, @Nullable Adapter
     }
 
     public boolean afAvailable() {
-        return (adapter == null || adapter.allowsAf()) && !"none".equals(lens.af().motor()) && body.af().speed() > 0
+        return (adapter == null || adapter.allowsAf()) && lens.af().motor() != dev.hackdanel.realcamera.spec.AfMotor.NONE && body.af().speed() > 0
                 && phaseAfReaches();
     }
 
@@ -212,7 +220,7 @@ public record OpticalChain(CameraBodySpec body, LensSpec lens, @Nullable Adapter
      * (a slow zoom with a 2x teleconverter goes manual). Mirrorless bodies focus on the sensor at any aperture.
      */
     public boolean phaseAfReaches() {
-        if (!"dslr".equals(body.info().type())) return true;
+        if (body.info().type() != dev.hackdanel.realcamera.spec.BodyType.DSLR) return true;
         float limit = "entry".equals(body.info().tier()) ? 5.6f : 8f;
         return lens.maxApertureAt(lens.focalMax()) * tcFactor() <= limit * 1.06f;
     }

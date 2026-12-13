@@ -1,8 +1,10 @@
 {
   "name": "Nikon SB-700",
-  "gn": 28,
+  "gn": 39,
   "recycle_s": 2.5,
   "hss": true,
   "capacity": 160,
-  "model": "realcamera:item/flash/nikon_sb700"
+  "model": "realcamera:item/flash/nikon_sb700",
+  "zoom_min_mm": 24,
+  "zoom_max_mm": 120
 }

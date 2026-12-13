@@ -13,6 +13,7 @@ import dev.hackdanel.realcamera.entity.PhotoFrameEntity;
 import dev.hackdanel.realcamera.item.RCStacks;
 import dev.hackdanel.realcamera.optics.ExposureScales;
 import dev.hackdanel.realcamera.registry.RCBlocks;
+import dev.hackdanel.realcamera.registry.RCComponents;
 import dev.hackdanel.realcamera.registry.RCItems;
 import dev.hackdanel.realcamera.registry.RCRegistries;
 import java.io.File;
@@ -172,11 +173,14 @@ public final class Stage1Autotest {
                 printer.handleButton(PrinterBlockEntity.BUTTON_PRINT);
                 log(printer.printing() ? "FAIL printer started without ink" : "PASS printer refuses to print without ink");
                 printer.items().setStackInSlot(2, new ItemStack(RCItems.INK_CYAN.get()));
-                printer.items().setStackInSlot(3, new ItemStack(RCItems.INK_MAGENTA.get()));
+                ItemStack emptyMagenta = new ItemStack(RCItems.INK_MAGENTA.get());
+                emptyMagenta.set(RCComponents.INK.get(), 0);
+                printer.items().setStackInSlot(3, emptyMagenta);
                 printer.items().setStackInSlot(4, new ItemStack(RCItems.INK_YELLOW.get()));
                 printer.items().setStackInSlot(5, new ItemStack(RCItems.INK_BLACK.get()));
                 printer.handleButton(PrinterBlockEntity.BUTTON_PRINT);
-                log("printing started, card id {}", printer.cardId());
+                log(printer.printing() ? "PASS printer prints with an empty magenta cartridge"
+                        : "FAIL printer refused a partial cartridge set");
             });
             case 9 -> wait = PrinterBlockEntity.PRINT_TICKS + 20;
             case 10 -> server(p -> {
@@ -186,7 +190,9 @@ public final class Stage1Autotest {
                     log("FAIL printer produced nothing");
                     return;
                 }
-                log("PASS printed: {}", print.getHoverName().getString());
+                var data = print.get(RCComponents.PRINT.get());
+                log(data != null ? "PASS partial-ink print produced, missing mask {}" : "FAIL print has no data",
+                        data == null ? 0 : data.missingInks());
                 printer.items().setStackInSlot(PrinterBlockEntity.SLOT_OUTPUT, ItemStack.EMPTY);
                 ItemStack camera = p.getInventory().getItem(0).copy();
                 // wall and a 2x2 frame facing the player

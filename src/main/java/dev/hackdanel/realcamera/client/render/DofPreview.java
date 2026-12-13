@@ -168,7 +168,7 @@ public final class DofPreview {
     private static boolean enabled() {
         return Viewfinder.isActive() && !PhotoCapture.capturing() && coc != null && prep != null && blur != null
                 && composite != null && ClientConfig.LIVE_DEPTH_OF_FIELD.get() && ShaderCompat.depthTrusted()
-                && !"rangefinder".equals(Viewfinder.body().viewfinder()) && Viewfinder.exposure() != null;
+                && Viewfinder.body().viewfinder() != dev.hackdanel.realcamera.spec.Finder.RANGEFINDER && Viewfinder.exposure() != null;
     }
 
     /** Pass 1: depth to signed blur radius, full resolution. */
@@ -251,11 +251,12 @@ public final class DofPreview {
         blur.safeGetUniform("RadScale").set(radScale);
         float[] bokeh = bokehShape();
         // the photo frame is the centred crop of the screen with the sensor's aspect
-        double aspect = Viewfinder.sensor().aspect();
+        double aspect = Viewfinder.frameAspect();
         double fw = Math.min(w, h * aspect), fh = Math.min(h, w / aspect);
         float halfDiag = (float) (Math.hypot(fw, fh) / 2 / h);
         blur.safeGetUniform("Bokeh").set(bokeh[0], bokeh[1], bokeh[2], halfDiag);
         blur.safeGetUniform("Character").set(bokeh[3], bokeh[4], bokeh[5], bokeh[6]);
+        blur.safeGetUniform("Dust").set(bokeh[7], bokeh[8], bokeh[9], 0f);
         draw(blur, halfBlurred);
 
         composite.setSampler("DiffuseSampler", main.getColorTextureId());
@@ -266,6 +267,7 @@ public final class DofPreview {
         composite.safeGetUniform("Scale").set((float) scale);
         composite.safeGetUniform("Bokeh").set(bokeh[0], bokeh[1], bokeh[2], halfDiag);
         composite.safeGetUniform("Character").set(bokeh[3], bokeh[4], bokeh[5], bokeh[6]);
+        composite.safeGetUniform("Dust").set(bokeh[7], bokeh[8], bokeh[9], 0f);
         draw(composite, full);
 
         main.bindWrite(true);
@@ -273,11 +275,13 @@ public final class DofPreview {
     }
 
     /**
-     * Blades, round (1/0), style, spherical aberration, apodisation and obstruction of the lens's discs, as
+     * Blades, round (1/0), style, spherical aberration, apodisation, obstruction, barrel clipping, lens wear and its
+     * dust seed of the lens's discs, as
      * {@code BokehKernel.Shape.of} sees them for the photo.
      */
     private static float[] bokehShape() {
         var optics = Viewfinder.chain().lens().optics();
+        double dust = Viewfinder.lensWear(); // issue #20: specks inside the discs, as in the photo
         var ch = optics.character();
         float focal = Viewfinder.focal();
         double stopsDown = Math.max(0, Math.log(Viewfinder.viewAperture() / Viewfinder.chain().maxApertureAt(focal)) / Math.log(2));
@@ -285,7 +289,9 @@ public final class DofPreview {
         return new float[]{Math.max(5, optics.blades()), round ? 1 : 0, ImageParams.bokeh(optics.bokeh()),
                 (float) (ch.spherical() * Math.max(0, 1 - stopsDown / 2)),
                 (float) (ch.apodization() * Math.max(0.4, 1 - stopsDown / 3)), ch.obstruction(),
-                (float) Math.max(0, 1 - stopsDown / 2)};
+                (float) Math.max(0, 1 - stopsDown / 2), (float) dust, (float) (dust > 0
+                ? dev.hackdanel.realcamera.client.capture.PhotoCapture.lensDustSeed(Viewfinder.chain(), dust) : 0),
+                optics.squeeze()};
     }
 
     private static void prepareState() {

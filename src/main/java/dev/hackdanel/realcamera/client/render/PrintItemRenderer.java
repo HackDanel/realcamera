@@ -33,7 +33,7 @@ public class PrintItemRenderer extends BlockEntityWithoutLevelRenderer {
         float aspect = 1.5f;
         PhotoCache.Entry e = null;
         if (print != null) {
-            e = PhotoCache.get(print.photo().id());
+            e = PhotoCache.get(print.photo().id(), print.missingInks());
             if (print.photo().height() > 0) aspect = (float) print.photo().width() / print.photo().height();
         }
         float cw = aspect >= 1 ? 1f : aspect, ch = aspect >= 1 ? 1f / aspect : 1f;
@@ -51,7 +51,7 @@ public class PrintItemRenderer extends BlockEntityWithoutLevelRenderer {
         if (e != null && e.state() == PhotoCache.State.READY && e.texture() != null) {
             VertexConsumer photo = buffers.getBuffer(RenderType.entitySolid(e.texture()));
             QuadHelper.rectZ(p, photo, px0, py0, px1, py1, 0.5f, false, 0, 0, 1, 1,
-                    PrintTint.color(print.missingInks()), light);
+                    0xFFFFFFFF, light);
         } else {
             QuadHelper.rectZ(p, solid, px0, py0, px1, py1, 0.5f, false, paper.getU0(), paper.getV0(), paper.getU1(),
                     paper.getV1(), e != null && e.state() == PhotoCache.State.GONE ? 0xFF2A2A2A : 0xFF6E6A62, light);

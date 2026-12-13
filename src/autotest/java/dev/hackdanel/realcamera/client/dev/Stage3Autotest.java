@@ -43,11 +43,13 @@ import net.neoforged.neoforge.client.event.RenderFrameEvent;
 
 /**
  * Stage 3 end-to-end run (-Drealcamera.autotest=stage3): flash, filters, tripod and self-timer,
- * battery grip, wear (moisture, dust, knocked lens, jammed shutter, water) and repairs.
+ * battery grip, wear (moisture, dust, knocked lens, jammed shutter, water) and repairs. {@code -Pautotest=flash} runs
+ * only the flash scenes of {@link #flashScenes}.
  */
 @EventBusSubscriber(modid = RealCamera.MODID, value = Dist.CLIENT)
 public final class Stage3Autotest {
-    private static final boolean ENABLED = "stage3".equals(System.getProperty("realcamera.autotest"));
+    private static final String SCENARIO = System.getProperty("realcamera.autotest");
+    private static final boolean ENABLED = "stage3".equals(SCENARIO) || "flash".equals(SCENARIO);
 
     /** A step runs once, then waits; a "until" step is polled every tick until true (with a timeout). */
     private record Step(String label, Runnable action, int delay, BooleanSupplier until, int timeout) {}
@@ -254,6 +256,14 @@ public final class Stage3Autotest {
             cmd(p, "summon minecraft:villager ~1.5 ~ ~5 {NoAI:1b,Rotation:[180f,0f]}");
             cmd(p, "tp @s ~ ~ ~ 0 5");
         }), 60);
+        if ("flash".equals(SCENARIO)) {
+            flashScenes();
+            step("done", () -> {
+                log("done, stopping");
+                Minecraft.getInstance().stop();
+            }, 100);
+            return;
+        }
 
         // 1) polariser and red filter in black and white (daylight)
         camera("sony_a7iv", "sony_fe_28_70_oss", null, null, s -> s.withMode(CameraSettings.MODE_A)
@@ -389,6 +399,8 @@ public final class Stage3Autotest {
         // 8) night: flash on a subject, built-in flash above sync speed (curtain shadow)
         step("night", () -> server(p -> {
             cmd(p, "time set 18000");
+            // the tripod stands where the player is put: its camera filled the frame as a dark blur at the lens
+            cmd(p, "kill @e[type=realcamera:tripod]");
             cmd(p, "tp @s " + origin.getX() + " " + origin.getY() + " " + origin.getZ() + " 0 5");
             cmd(p, "summon minecraft:villager " + (origin.getX() + 1.5) + " " + origin.getY() + " " + (origin.getZ() + 4)
                     + " {NoAI:1b,Rotation:[180f,0f]}");
@@ -409,6 +421,32 @@ public final class Stage3Autotest {
         raise();
         shoot("s3_09_builtin_above_sync");
         lower();
+        // 8c) the own flash on a wall ahead, a wall along the view (grazing light) and a post casting a shadow (#38)
+        step("flash scene", () -> server(p -> {
+            int x = origin.getX() + 24, y = origin.getY(), z = origin.getZ();
+            cmd(p, "fill " + (x - 5) + " " + (y - 1) + " " + (z - 1) + " " + (x + 5) + " " + (y - 1) + " " + (z + 8) + " minecraft:smooth_stone");
+            cmd(p, "fill " + (x - 5) + " " + y + " " + (z - 1) + " " + (x + 5) + " " + (y + 5) + " " + (z + 8) + " minecraft:air");
+            cmd(p, "fill " + (x - 5) + " " + y + " " + (z + 6) + " " + (x + 5) + " " + (y + 4) + " " + (z + 6) + " minecraft:white_concrete");
+            cmd(p, "fill " + (x - 2) + " " + y + " " + (z + 1) + " " + (x - 2) + " " + (y + 4) + " " + (z + 5) + " minecraft:white_concrete");
+            cmd(p, "fill " + (x + 1) + " " + y + " " + (z + 4) + " " + (x + 1) + " " + (y + 2) + " " + (z + 4) + " minecraft:oak_log");
+            cmd(p, "tp @s " + (x + 0.5) + " " + y + " " + (z + 0.5) + " 0 8");
+        }), 40);
+        look(0, 8);
+        camera("sony_a7iv", "sony_fe_28_70_oss", null, null, s -> s.withMode(CameraSettings.MODE_M)
+                .withShutterIndex(ExposureScales.nearestShutter(1 / 125.0)).withApertureIndex(ExposureScales.nearestAperture(5.6))
+                .withIsoIndex(ExposureScales.nearestIso(400)).withFocal(28).withFlashMode(CameraSettings.FLASH_FILL),
+                c -> flashOn(c, "godox_v1"));
+        raise();
+        shoot("s3_08e_flash_wall_post");
+        lower();
+        step("flash scene back", () -> server(p -> cmd(p, "tp @s " + origin.getX() + " " + origin.getY() + " "
+                + origin.getZ() + " 0 5")), 20);
+        look(-18, 6);
+        until("flash scene developed", () -> !PhotoCapture.busy(), 600);
+        flashScenes();
+        step("flash scenes back", () -> server(p -> cmd(p, "tp @s " + origin.getX() + " " + origin.getY() + " "
+                + origin.getZ() + " 0 5")), 20);
+        look(-18, 6);
         // 8b) someone else's flash 6 m ahead, pointing back at this player: lit scene, glare, then an afterimage
         screenshot("s3_08a_before_remote_flash");
         step("remote flash", () -> {
@@ -451,6 +489,108 @@ public final class Stage3Autotest {
             log("done, stopping");
             Minecraft.getInstance().stop();
         }, 100);
+    }
+
+    /**
+     * Own flash where a real one is easy to judge: a villager at 3 m at night before a far background (TTL must expose
+     * the villager, not the average of the frame with the background), and a villager by torchlight in a room in
+     * aperture priority (the ambient is already exposed: a fill; the face neutral, the room orange).
+     */
+    private static void flashScenes() {
+        step("portrait scene", () -> server(p -> {
+            // a cleared field 40 m deep (chunks near the start are loaded): the background is far away
+            int x = origin.getX() - 30, y = origin.getY(), z = origin.getZ();
+            cmd(p, "time set 18000");
+            cmd(p, "fill " + (x - 6) + " " + (y - 1) + " " + (z - 1) + " " + (x + 6) + " " + (y - 1) + " " + (z + 40) + " minecraft:grass_block");
+            cmd(p, "fill " + (x - 6) + " " + y + " " + (z - 1) + " " + (x + 6) + " " + (y + 12) + " " + (z + 40) + " minecraft:air");
+            cmd(p, "summon minecraft:villager " + (x + 0.5) + " " + y + " " + (z + 3.5) + " {NoAI:1b,Rotation:[180f,0f]}");
+            cmd(p, "tp @s " + (x + 0.5) + " " + y + " " + (z + 0.5) + " 0 8");
+        }), 60);
+        look(0, 8);
+        camera("sony_a7iv", "sony_fe_28_70_oss", null, null, s -> s.withMode(CameraSettings.MODE_M)
+                .withShutterIndex(ExposureScales.nearestShutter(1 / 125.0)).withApertureIndex(ExposureScales.nearestAperture(5.6))
+                .withIsoIndex(ExposureScales.nearestIso(400)).withFocal(50).withFlashMode(CameraSettings.FLASH_FILL),
+                c -> flashOn(c, "godox_v1"));
+        raise();
+        shoot("s3_08f_flash_portrait_far_background");
+        lower();
+        step("torchlit room", () -> server(p -> {
+            int x = origin.getX() + 30, y = origin.getY(), z = origin.getZ() + 14;
+            cmd(p, "fill " + (x - 4) + " " + (y - 1) + " " + (z - 2) + " " + (x + 4) + " " + (y + 4) + " " + (z + 7) + " minecraft:spruce_planks");
+            cmd(p, "fill " + (x - 3) + " " + y + " " + (z - 1) + " " + (x + 3) + " " + (y + 3) + " " + (z + 6) + " minecraft:air");
+            cmd(p, "setblock " + (x - 3) + " " + (y + 2) + " " + (z + 4) + " minecraft:wall_torch[facing=east]");
+            cmd(p, "setblock " + (x + 3) + " " + (y + 2) + " " + (z + 4) + " minecraft:wall_torch[facing=west]");
+            cmd(p, "setblock " + (x - 3) + " " + (y + 2) + " " + (z + 1) + " minecraft:wall_torch[facing=east]");
+            cmd(p, "setblock " + (x + 3) + " " + (y + 2) + " " + (z + 1) + " minecraft:wall_torch[facing=west]");
+            cmd(p, "summon minecraft:villager " + (x + 0.5) + " " + y + " " + (z + 3.5) + " {NoAI:1b,Rotation:[180f,0f]}");
+            cmd(p, "tp @s " + (x + 0.5) + " " + y + " " + (z + 0.5) + " 0 8");
+        }), 60);
+        look(0, 8);
+        camera("sony_a7iv", "sony_fe_28_70_oss", null, null, s -> s.withMode(CameraSettings.MODE_A)
+                .withApertureIndex(ExposureScales.nearestAperture(4)).withFocal(35).withFlashMode(CameraSettings.FLASH_FILL),
+                c -> flashOn(c, "godox_v1"));
+        raise();
+        shoot("s3_08g_flash_torchlit_room");
+        lower();
+        // a small white room, no lamps: the flash comes back off the walls and fills the villager's shadow
+        step("white room", () -> server(p -> {
+            int x = origin.getX() + 30, y = origin.getY(), z = origin.getZ() - 14;
+            cmd(p, "fill " + (x - 3) + " " + (y - 1) + " " + (z - 2) + " " + (x + 3) + " " + (y + 4) + " " + (z + 5) + " minecraft:white_concrete");
+            cmd(p, "fill " + (x - 2) + " " + y + " " + (z - 1) + " " + (x + 2) + " " + (y + 3) + " " + (z + 4) + " minecraft:air");
+            cmd(p, "summon minecraft:villager " + (x + 0.5) + " " + y + " " + (z + 2.5) + " {NoAI:1b,Rotation:[180f,0f]}");
+            cmd(p, "tp @s " + (x + 0.5) + " " + y + " " + (z - 0.5) + " 0 8");
+        }), 60);
+        look(0, 8);
+        camera("sony_a7iv", "sony_fe_28_70_oss", null, null, s -> s.withMode(CameraSettings.MODE_M)
+                .withShutterIndex(ExposureScales.nearestShutter(1 / 125.0)).withApertureIndex(ExposureScales.nearestAperture(5.6))
+                .withIsoIndex(ExposureScales.nearestIso(400)).withFocal(28).withFlashMode(CameraSettings.FLASH_FILL),
+                c -> flashOn(c, "godox_v1"));
+        raise();
+        shoot("s3_08h_flash_white_room");
+        lower();
+        grassAtNight();
+    }
+
+    /**
+     * Grass, ferns and flowers at night, half of the meadow under a stone roof: with the flash, without it at a high
+     * ISO, and a long exposure at base ISO (thin blades in the dark showed artefacts and pure black blades).
+     */
+    private static void grassAtNight() {
+        step("night meadow", () -> server(p -> {
+            int x = origin.getX() - 30, y = origin.getY(), z = origin.getZ() - 30;
+            cmd(p, "time set 18000");
+            cmd(p, "fill " + (x - 7) + " " + (y - 1) + " " + (z - 2) + " " + (x + 7) + " " + (y - 1) + " " + (z + 16) + " minecraft:grass_block");
+            cmd(p, "fill " + (x - 7) + " " + y + " " + (z - 2) + " " + (x + 7) + " " + (y + 8) + " " + (z + 16) + " minecraft:air");
+            cmd(p, "fill " + (x - 7) + " " + y + " " + (z + 1) + " " + (x + 7) + " " + y + " " + (z + 16) + " minecraft:short_grass");
+            for (int i = 0; i < 9; i++) {
+                int gx = x - 5 + (i * 7) % 11, gz = z + 2 + (i * 5) % 12;
+                cmd(p, "setblock " + gx + " " + y + " " + gz + " minecraft:tall_grass[half=lower]");
+                cmd(p, "setblock " + gx + " " + (y + 1) + " " + gz + " minecraft:tall_grass[half=upper]");
+                cmd(p, "setblock " + (gx + 1) + " " + y + " " + (gz + 1) + " minecraft:" + (i % 3 == 0 ? "fern" : i % 3 == 1 ? "poppy" : "dandelion"));
+            }
+            // a stone roof over the left half, 3 blocks up: shade without block light
+            cmd(p, "fill " + (x - 7) + " " + (y + 3) + " " + (z + 1) + " " + x + " " + (y + 3) + " " + (z + 16) + " minecraft:stone");
+            cmd(p, "tp @s " + (x + 0.5) + " " + y + " " + (z - 0.5) + " 0 30");
+        }), 80);
+        look(0, 30);
+        camera("sony_a7iv", "sony_fe_28_70_oss", null, null, s -> s.withMode(CameraSettings.MODE_M)
+                .withShutterIndex(ExposureScales.nearestShutter(1 / 125.0)).withApertureIndex(ExposureScales.nearestAperture(5.6))
+                .withIsoIndex(ExposureScales.nearestIso(400)).withFocal(35).withFlashMode(CameraSettings.FLASH_FILL),
+                c -> flashOn(c, "godox_v1"));
+        raise();
+        shoot("s3_08i_grass_night_flash");
+        lower();
+        camera("sony_a7iv", "sony_fe_28_70_oss", null, null, s -> s.withMode(CameraSettings.MODE_P).withFocal(35));
+        raise();
+        step("finder settles", () -> {}, 40);
+        screenshot("s3_08j_grass_night_evf");
+        shoot("s3_08j_grass_night_auto_iso");
+        lower();
+        camera("sony_a7iv", "sony_fe_28_70_oss", null, null, s -> s.withMode(CameraSettings.MODE_A)
+                .withApertureIndex(ExposureScales.nearestAperture(5.6)).withIsoIndex(ExposureScales.nearestIso(100)).withFocal(35));
+        raise();
+        shoot("s3_08k_grass_night_long");
+        lower();
     }
 
     /** How the last flash looked to this player: their own one only lights the scene, someone else's glares. */

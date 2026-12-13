@@ -118,7 +118,7 @@ class PhysicsFixesTest {
         int j = (50 * W + 80) * 3;
         spot[j] = spot[j + 1] = spot[j + 2] = 1;
         ImageParams front = ImageParams.neutral().withMotion(new ImageParams.Motion(20, 0, 0));
-        ImageParams rear = front.withExtras(new ImageParams.Extras(0, 1, false, 1, 1, 1, 0, 0, new float[0], true));
+        ImageParams rear = front.withExtras(ImageParams.NO_EXTRAS.withRearCurtain(true));
         int xf = peakX(MotionBlur.apply(flat(0), spot.clone(), depth(20), W, H, front));
         int xr = peakX(MotionBlur.apply(flat(0), spot.clone(), depth(20), W, H, rear));
         assertEquals(70, xf, 1); // the picture moves +20 px: the flash at the start sits 10 px before the middle
@@ -250,7 +250,7 @@ class PhysicsFixesTest {
 
     private static dev.hackdanel.realcamera.spec.LensSpec lens(float min, float max, float n, float mfd, float maxMag) {
         var optics = new dev.hackdanel.realcamera.spec.LensSpec.Optics(9, true, 1, 1, 0, 0, 1, 0.5f, "smooth",
-                "rectilinear", java.util.Optional.empty(), maxMag, -1, -1, dev.hackdanel.realcamera.spec.LensSpec.Character.NONE);
+                "rectilinear", java.util.Optional.empty(), maxMag, -1, -1, dev.hackdanel.realcamera.spec.LensSpec.Character.NONE, 1f);
         return new dev.hackdanel.realcamera.spec.LensSpec("Test", "Test", net.minecraft.resources.ResourceKey.create(
                 dev.hackdanel.realcamera.registry.RCRegistries.MOUNT, net.minecraft.resources.ResourceLocation.parse("realcamera:test")),
                 "ff", min, max, n, n, 22, mfd, dev.hackdanel.realcamera.spec.LensSpec.Af.DEFAULT, 0, optics, 77, false,

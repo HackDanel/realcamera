@@ -21,47 +21,116 @@ public record ImageParams(Sensor sensor, Focus focus, Lens lens, Motion motion, 
      *                    their sharp flash image instead of ahead of it)
      * @param otherFlash  per pixel, light from other photographers' flashes that fired while the shutter was open
      *                    (exposure relative to a correct one, already with distance, beam and shadows), or null
-     */
-    /**
      * @param mist       diffusion filter strength (Black Mist 1/4 = 0.25), 0 = none
      * @param gndStops   graduated ND: stops taken from the top half of the frame (soft edge), 0 = none
      * @param starPoints cross-screen filter: rays per bright point (4, 6, 8), 0 = none
+     * @param ownFlash   per pixel, the own flash's light (beam, distance from the flash, angle of the surface, shadows)
+     *                   in place of {@code flashAt1m / d²}, or null
+     * @param head       the own flash's head: its zoom, bounce off the room, share of the subject's light, colour
+     * @param lightColour per pixel (3 each), the hue of the game's light map on the surface (luminance 1), or null:
+     *                   the flash reads the surface colour as the picture divided by the light the game drew it with
      */
     public record Extras(double flashAt1m, double flashTop, boolean cpl, double filterR, double filterG, double filterB,
                          double fog, double decenter, float[] dust, boolean flashRear, float[] otherFlash,
-                         double mist, double gndStops, int starPoints) {
-        public Extras(double flashAt1m, double flashTop, boolean cpl, double filterR, double filterG, double filterB,
-                      double fog, double decenter, float[] dust, boolean flashRear, float[] otherFlash) {
-            this(flashAt1m, flashTop, cpl, filterR, filterG, filterB, fog, decenter, dust, flashRear, otherFlash, 0, 0, 0);
+                         double mist, double gndStops, int starPoints, float[] ownFlash, FlashHead head,
+                         float[] lightColour) {
+        /** The camera's own flash: exposure at 1 m and the share of the frame (from the top) it lights. */
+        public Extras withFlash(double at1m, double top) {
+            return withFlash(at1m, top, FlashHead.NONE.withShare(at1m > 0 ? 1 : 0));
         }
 
-        public Extras(double flashAt1m, double flashTop, boolean cpl, double filterR, double filterG, double filterB,
-                      double fog, double decenter, float[] dust, boolean flashRear) {
-            this(flashAt1m, flashTop, cpl, filterR, filterG, filterB, fog, decenter, dust, flashRear, null);
+        /** The camera's own flash with its head (zoom, bounce, share, colour). */
+        public Extras withFlash(double at1m, double top, FlashHead flashHead) {
+            return new Extras(at1m, top, cpl, filterR, filterG, filterB, fog, decenter, dust, flashRear, otherFlash,
+                    mist, gndStops, starPoints, ownFlash, flashHead, lightColour);
         }
 
-        public Extras(double flashAt1m, double flashTop, boolean cpl, double filterR, double filterG, double filterB,
-                      double fog, double decenter, float[] dust) {
-            this(flashAt1m, flashTop, cpl, filterR, filterG, filterB, fog, decenter, dust, false);
+        /** Hue of the game's light map per pixel. */
+        public Extras withLightColour(float[] colour) {
+            return new Extras(flashAt1m, flashTop, cpl, filterR, filterG, filterB, fog, decenter, dust, flashRear,
+                    otherFlash, mist, gndStops, starPoints, ownFlash, head, colour);
+        }
+
+        public Extras withRearCurtain(boolean rear) {
+            return new Extras(flashAt1m, flashTop, cpl, filterR, filterG, filterB, fog, decenter, dust, rear, otherFlash,
+                    mist, gndStops, starPoints, ownFlash, head, lightColour);
         }
 
         public Extras withOtherFlash(float[] light) {
             return new Extras(flashAt1m, flashTop, cpl, filterR, filterG, filterB, fog, decenter, dust, flashRear, light,
-                    mist, gndStops, starPoints);
+                    mist, gndStops, starPoints, ownFlash, head, lightColour);
+        }
+
+        public Extras withPolariser(boolean on) {
+            return new Extras(flashAt1m, flashTop, on, filterR, filterG, filterB, fog, decenter, dust, flashRear,
+                    otherFlash, mist, gndStops, starPoints, ownFlash, head, lightColour);
+        }
+
+        public Extras withColourFilter(double r, double g, double b) {
+            return new Extras(flashAt1m, flashTop, cpl, r, g, b, fog, decenter, dust, flashRear, otherFlash,
+                    mist, gndStops, starPoints, ownFlash, head, lightColour);
+        }
+
+        /** Condensation, a knocked element and sensor dust. */
+        public Extras withWear(double fogAmount, double decentred, float[] spots) {
+            return new Extras(flashAt1m, flashTop, cpl, filterR, filterG, filterB, fogAmount, decentred, spots, flashRear,
+                    otherFlash, mist, gndStops, starPoints, ownFlash, head, lightColour);
         }
 
         public Extras withFilterEffects(double mist, double gndStops, int starPoints) {
             return new Extras(flashAt1m, flashTop, cpl, filterR, filterG, filterB, fog, decenter, dust, flashRear, otherFlash,
-                    mist, gndStops, starPoints);
+                    mist, gndStops, starPoints, ownFlash, head, lightColour);
+        }
+
+        /** The own flash computed per pixel ({@code FlashLight}); the curtain still applies. */
+        public Extras withOwnFlash(float[] light) {
+            return new Extras(flashAt1m, flashTop, cpl, filterR, filterG, filterB, fog, decenter, dust, flashRear, otherFlash,
+                    mist, gndStops, starPoints, light, head, lightColour);
         }
 
         /** Any flash light at all in this exposure. */
         public boolean anyFlash() {
             return flashAt1m > 0 || otherFlash != null;
         }
+
+        /** Share of the subject's light from the own flash (0..1): auto white balance leans to the flash. */
+        public double flashShare() {
+            return head.share();
+        }
+
+        /** Colour of the scene's light against flash light, or null ({@link FlashHead#ambientTint}). */
+        public double[] ambientTint() {
+            return head.ambientTint();
+        }
     }
 
-    public static final Extras NO_EXTRAS = new Extras(0, 1, false, 1, 1, 1, 0, 0, new float[0]);
+    /**
+     * The own flash's head.
+     *
+     * @param share       share of the subject's light from the flash (0..1)
+     * @param zoomMm      focal length (35 mm equivalent) the head covers: its beam is as wide as that lens's frame
+     * @param bounce      light that comes back off the walls, ceiling and floor of a room, everywhere alike, as a
+     *                    share of {@code flashAt1m} (0 outdoors)
+     * @param ambientTint colour of the scene's light against flash light (5500 K), per channel (G = 1), or null. With
+     *                    it, the frame is developed with flash light as the neutral (white balance from
+     *                    {@code ImagePipeline.FLASH_K}) and the ambient light tinted by this: before, the whole picture
+     *                    was balanced as if lit by the scene's light, so a flash in a torch-lit room took on the
+     *                    torches' orange
+     */
+    public record FlashHead(double share, double zoomMm, double bounce, double[] ambientTint) {
+        public static final FlashHead NONE = new FlashHead(0, 35, 0, null);
+
+        public FlashHead withShare(double s) {
+            return new FlashHead(s, zoomMm, bounce, ambientTint);
+        }
+
+        public FlashHead withAmbientTint(double[] tint) {
+            return new FlashHead(share, zoomMm, bounce, tint);
+        }
+    }
+
+    public static final Extras NO_EXTRAS = new Extras(0, 1, false, 1, 1, 1, 0, 0, new float[0], false, null, 0, 0, 0, null,
+            FlashHead.NONE, null);
 
     /**
      * @param exposureEv      exposure error: + brightens (over-exposure), - darkens
@@ -142,8 +211,26 @@ public record ImageParams(Sensor sensor, Focus focus, Lens lens, Motion motion, 
      * discs behind the focus plane, bright-rimmed ones in front), apodization 0..1 (discs fade to their edge),
      * obstruction 0..0.6 (mirror lens ring discs, fraction of the radius), soft 0..1 (soft-focus glow).
      */
-    public record Character(double spherical, double apodization, double obstruction, double soft) {
+    /**
+     * dust: 0..1 wear of the lens (dust and marks on the glass show as dark specks inside large bokeh discs, issue
+     * #20); dustSeed: where they lie (the same for every disc of the lens).
+     */
+    public record Character(double spherical, double apodization, double obstruction, double soft, double dust,
+                            int dustSeed, double squeeze) {
         public static final Character NONE = new Character(0, 0, 0, 0);
+
+        public Character(double spherical, double apodization, double obstruction, double soft) {
+            this(spherical, apodization, obstruction, soft, 0, 0, 1);
+        }
+
+        public Character(double spherical, double apodization, double obstruction, double soft, double dust, int dustSeed) {
+            this(spherical, apodization, obstruction, soft, dust, dustSeed, 1);
+        }
+
+        /** squeeze: an anamorphic lens's horizontal squeeze (1 = spherical): oval discs, streak flares (issue #22). */
+        public Character withSqueeze(double s) {
+            return new Character(spherical, apodization, obstruction, soft, dust, dustSeed, s);
+        }
 
         public Character(double spherical, double apodization, double obstruction) {
             this(spherical, apodization, obstruction, 0);

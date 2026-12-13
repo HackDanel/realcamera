@@ -24,7 +24,14 @@ public final class GpuBlur {
      */
     public record Job(float[] img, float[] signed, int w, int h, int levels, boolean[] farUsed, boolean[] nearUsed,
                       int blades, boolean round, int style, double stopsDown, double spherical, double apodization,
-                      double obstruction) {}
+                      double obstruction, double dust, int dustSeed, double squeeze) {
+        public Job(float[] img, float[] signed, int w, int h, int levels, boolean[] farUsed, boolean[] nearUsed,
+                   int blades, boolean round, int style, double stopsDown, double spherical, double apodization,
+                   double obstruction) {
+            this(img, signed, w, h, levels, farUsed, nearUsed, blades, round, style, stopsDown, spherical, apodization,
+                    obstruction, 0, 0, 1);
+        }
+    }
 
     /**
      * The composited layers, premultiplied RGBA per pixel: the background (far layers, farthest first, each over the
@@ -44,7 +51,7 @@ public final class GpuBlur {
     /** The kernels of layer {@code k} of a job ({@code near}: in front of the focus plane). */
     public static LayerKernels kernels(Job job, int k, boolean near) {
         BokehKernel.Shape shape = new BokehKernel.Shape(job.blades(), job.round(), job.style(), job.stopsDown(),
-                job.spherical(), job.apodization(), job.obstruction());
+                job.spherical(), job.apodization(), job.obstruction(), job.dust(), job.dustSeed(), job.squeeze());
         int w = job.w(), h = job.h();
         double r = LensBlur.layerRadius(k);
         int scale = Math.max(1, (int) Math.ceil(r / LensBlur.MAX_TAP_RADIUS));
@@ -126,16 +133,59 @@ public final class GpuBlur {
         cpuCost = learn(cpuCost, ms / units(job));
     }
 
+    /** Where the layers are blurred: chosen by measuring ({@code AUTO}) or set by the player. */
+    public enum Mode { AUTO, GPU, CPU }
+
+    private static volatile Mode mode = Mode.AUTO;
+    /** AUTO's decision once made (true: the card), null while still measuring. Kept in the client config. */
+    private static volatile Boolean decided;
+    private static volatile java.util.function.Consumer<Boolean> onDecided;
+
     /**
-     * The job's layers from the backend, or null (no backend, it failed, or Java is faster here): then Java does
-     * them. The first job tries the card, the next one Java; after that the faster one, unless the card is not
-     * clearly faster (its work also takes render-thread time from the game).
+     * @param m        the player's choice
+     * @param learned  AUTO's decision from an earlier session, or null to measure
+     * @param listener told once AUTO has decided (to keep it), may be null
+     */
+    public static void configure(Mode m, Boolean learned, java.util.function.Consumer<Boolean> listener) {
+        mode = m == null ? Mode.AUTO : m;
+        decided = learned;
+        onDecided = listener;
+    }
+
+    /** Forget the timings (tests). */
+    static synchronized void resetTimings() {
+        gpuCost = Double.NaN;
+        cpuCost = Double.NaN;
+    }
+
+    private static volatile boolean lastOnGpu;
+
+    /** Whether the last job's layers came from the graphics card (autotest: the two paths compared). */
+    public static boolean lastOnGpu() {
+        return lastOnGpu;
+    }
+
+    /** The path AUTO settled on (true: the card), null while still measuring. */
+    public static Boolean decided() {
+        return decided;
+    }
+
+    /**
+     * The job's layers from the backend, or null (no backend, it failed, or Java does them): then Java does them.
+     * AUTO measures once: the first job tries the card, the next one Java; then it decides for good (the card only
+     * if clearly faster: its work also takes render-thread time from the game) and the decision is kept, so a
+     * series or a focus stack is never developed half on one path and half on the other.
      */
     static Result tryLayers(Job job) {
+        lastOnGpu = false;
         Backend b = backend;
-        if (b == null || Boolean.getBoolean("realcamera.cpuDevelop")) return null;
-        boolean gpuKnown = !Double.isNaN(gpuCost), cpuKnown = !Double.isNaN(cpuCost);
-        if (gpuKnown && (!cpuKnown || gpuCost * 1.5 > cpuCost)) return null;
+        if (b == null || Boolean.getBoolean("realcamera.cpuDevelop") || mode == Mode.CPU) return null;
+        if (mode == Mode.AUTO) {
+            Boolean d = decided;
+            if (d == null) d = decide();
+            if (d != null && !d) return null;
+            if (d == null && !Double.isNaN(gpuCost)) return null; // measured the card, now Java
+        }
         try {
             long t0 = System.nanoTime();
             Result r = b.layers(job);
@@ -144,9 +194,32 @@ public final class GpuBlur {
                 return null;
             }
             gpuCost = learn(gpuCost, (System.nanoTime() - t0) / 1e6 / units(job));
+            lastOnGpu = true;
             return r;
         } catch (RuntimeException e) {
             return null;
+        }
+    }
+
+    /** AUTO's decision once both paths have been timed; null before. */
+    private static synchronized Boolean decide() {
+        if (decided != null) return decided;
+        if (Double.isNaN(gpuCost) || Double.isNaN(cpuCost)) return null;
+        decided = gpuCost * 1.5 <= cpuCost;
+        var l = onDecided;
+        if (l != null) l.accept(decided);
+        return decided;
+    }
+
+    /**
+     * The card is too slow here (repeated long render-thread steps): AUTO picks Java from now on and remembers it.
+     * The backend stays, so a player who picks the card (mode GPU) still gets it.
+     */
+    public static synchronized void disableGpu() {
+        if (mode == Mode.AUTO && !Boolean.FALSE.equals(decided)) {
+            decided = false;
+            var l = onDecided;
+            if (l != null) l.accept(false);
         }
     }
 }

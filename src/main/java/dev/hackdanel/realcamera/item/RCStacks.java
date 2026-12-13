@@ -108,7 +108,7 @@ public final class RCStacks {
         if (lens.imageCircle().equals(crop ? "apsc" : body.sensor().widthMm() > 40 ? "mf" : "ff")) score += 40;
         if (lens.optics().fisheye() || lens.optics().tiltShift().isPresent()) score -= 100;
         if (lens.optics().maxMagnification() >= 0.5f) score -= 20;
-        if (!"none".equals(lens.af().motor()) == body.af().speed() > 0) score += 20;
+        if (lens.af().motor() != dev.hackdanel.realcamera.spec.AfMotor.NONE == body.af().speed() > 0) score += 20;
         if (lens.isZoom()) score += 15;
         float equiv = lens.focalMin() * body.sensor().cropFactor();
         score -= (int) Math.abs(equiv - 28) / 4;

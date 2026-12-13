@@ -177,9 +177,12 @@ public final class Payloads {
         }
     }
 
-    /** Saving an edited picture from the computer: a new photo on the card in the given slot. */
-    public record EditUploadBegin(int requestId, BlockPos pos, int slot, UUID source, int totalBytes)
-            implements CustomPacketPayload {
+    /**
+     * Saving an edited picture from the computer: a new photo on the card in the given slot. {@code stack}: the frames
+     * a focus stack was fused from (empty for a plain edit).
+     */
+    public record EditUploadBegin(int requestId, BlockPos pos, int slot, UUID source, int totalBytes,
+                                  java.util.List<UUID> stack) implements CustomPacketPayload {
         public static final Type<EditUploadBegin> TYPE = Payloads.newType("edit_upload_begin");
         public static final StreamCodec<ByteBuf, EditUploadBegin> CODEC = StreamCodec.composite(
                 ByteBufCodecs.VAR_INT, EditUploadBegin::requestId,
@@ -187,6 +190,7 @@ public final class Payloads {
                 ByteBufCodecs.VAR_INT, EditUploadBegin::slot,
                 UUIDUtil.STREAM_CODEC, EditUploadBegin::source,
                 ByteBufCodecs.VAR_INT, EditUploadBegin::totalBytes,
+                UUIDUtil.STREAM_CODEC.apply(ByteBufCodecs.list(64)), EditUploadBegin::stack,
                 EditUploadBegin::new);
 
         @Override

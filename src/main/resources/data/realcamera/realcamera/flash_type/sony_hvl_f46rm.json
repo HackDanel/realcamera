@@ -4,5 +4,7 @@
   "recycle_s": 1.7,
   "hss": true,
   "capacity": 320,
-  "model": "realcamera:item/flash/sony_hvl_f46rm"
+  "model": "realcamera:item/flash/sony_hvl_f46rm",
+  "zoom_min_mm": 24,
+  "zoom_max_mm": 105
 }

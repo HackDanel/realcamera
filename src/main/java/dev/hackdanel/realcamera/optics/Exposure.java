@@ -46,6 +46,16 @@ public final class Exposure {
     }
 
     /**
+     * Exposure offset (stops, + brighter) of frame {@code i} of an exposure bracket (issue #24): 0, -1, +1, -2, +2
+     * steps, the order of most cameras' AEB.
+     */
+    public static double bracketOffsetEv(int i, int stepThirds) {
+        if (i <= 0) return 0;
+        int k = (i + 1) / 2;
+        return (i % 2 == 1 ? -k : k) * stepThirds / 3.0;
+    }
+
+    /**
      * Pick aperture / shutter / ISO for the mode.
      *
      * @param sceneEv     metered scene brightness (EV100)

@@ -1,7 +1,11 @@
 package dev.hackdanel.realcamera.gameplay;
 
+import dev.hackdanel.realcamera.camera.CameraHelper;
 import dev.hackdanel.realcamera.registry.RCBlocks;
+import dev.hackdanel.realcamera.registry.RCItems;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.state.BlockState;
@@ -16,6 +20,24 @@ public final class Darkroom {
     private static final int RADIUS = 14;
 
     private Darkroom() {}
+
+    /**
+     * A changing bag is light-tight only while both hands are used for the operation: the bag in one hand
+     * and the camera in the other. Either handedness works.
+     */
+    public static boolean changingBagCoversFilm(Player player) {
+        ItemStack main = player.getMainHandItem();
+        ItemStack off = player.getOffhandItem();
+        return changingBagCoversFilm(
+                main.is(RCItems.CHANGING_BAG.get()),
+                off.is(RCItems.CHANGING_BAG.get()),
+                CameraHelper.isCamera(main),
+                CameraHelper.isCamera(off));
+    }
+
+    static boolean changingBagCoversFilm(boolean mainBag, boolean offBag, boolean mainCamera, boolean offCamera) {
+        return mainBag && offCamera || offBag && mainCamera;
+    }
 
     private record Key(BlockPos pos, boolean safelightOk) {}
 

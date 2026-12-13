@@ -76,7 +76,7 @@ public class DisplayRenderer implements BlockEntityRenderer<DisplayBlockEntity> 
             }
             z = 7.45f;
         }
-        PhotoCache.Entry e = PhotoCache.get(print.photo().id());
+        PhotoCache.Entry e = PhotoCache.get(print.photo().id(), print.missingInks());
         if (e.state() == PhotoCache.State.READY && e.texture() != null) {
             float areaAspect = (x1 - x0) / (y1 - y0);
             float photoAspect = (float) e.width() / e.height();
@@ -91,7 +91,7 @@ public class DisplayRenderer implements BlockEntityRenderer<DisplayBlockEntity> 
                 v1 = 1 - v0;
             }
             VertexConsumer vc = buffers.getBuffer(RenderType.entitySolid(e.texture()));
-            QuadHelper.rectZ(pose.last(), vc, x0, y0, x1, y1, z, true, u0, v0, u1, v1, PrintTint.color(print.missingInks()), light);
+            QuadHelper.rectZ(pose.last(), vc, x0, y0, x1, y1, z, true, u0, v0, u1, v1, 0xFFFFFFFF, light);
         }
         pose.popPose();
     }

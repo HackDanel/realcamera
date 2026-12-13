@@ -120,4 +120,56 @@ class LensCharacterTest {
         int glowStopped = ImagePipeline.develop(img.clone(), null, w, h, stopped)[beside] & 0xFF;
         assertTrue(glowOpen > glowStopped + 5, "glow wide open " + glowOpen + " vs stopped down " + glowStopped);
     }
+
+    @Test
+    void stopDownFocusShiftMovesFocusBack() {
+        // issue #21: a Helios-like 58 mm f/2 (spherical 0.6) focused wide open at 1.5 m, shot at f/2.8 and f/8
+        assertEquals(0, Optics.stopDownFocusShiftMm(0.6, 58, 2, 2), 1e-12, "wide open: no shift");
+        assertEquals(0, Optics.stopDownFocusShiftMm(0, 58, 2, 5.6), 1e-12, "a corrected lens does not shift");
+        double at28 = Optics.curvedFocusM(58, 1.5, Optics.stopDownFocusShiftMm(0.6, 58, 2, 2.8));
+        double at8 = Optics.curvedFocusM(58, 1.5, Optics.stopDownFocusShiftMm(0.6, 58, 2, 8));
+        assertTrue(at28 > 1.5 && at8 > at28, "focus moves back as the aperture closes: " + at28 + ", " + at8);
+        // a couple of centimetres at f/2.8, about what reviews measure on fast 50s at 1.5 m: less than the depth of field at f/8
+        assertTrue(at28 - 1.5 > 0.005 && at28 - 1.5 < 0.06, "shift at f/2.8: " + (at28 - 1.5));
+        double[] dof8 = Optics.depthOfFieldM(58, 8, 1.5, 0.03);
+        assertTrue(at8 < dof8[1], "at f/8 the shift stays inside the depth of field");
+    }
+
+    @Test
+    void wornLensShowsDustInsideTheDiscs() {
+        // issue #20: clean glass passes everything; a worn lens has dark specks at fixed places of the aperture
+        BokehKernel.Shape clean = new BokehKernel.Shape(9, true, ImageParams.BOKEH_SMOOTH, 0, 0, 0, 0, 0, 7);
+        BokehKernel.Shape worn = new BokehKernel.Shape(9, true, ImageParams.BOKEH_SMOOTH, 0, 0, 0, 0, 0.8, 7);
+        double minClean = 1, minWorn = 1, mean = 0;
+        int n = 0;
+        for (double y = -1; y <= 1; y += 0.02) {
+            for (double x = -1; x <= 1; x += 0.02) {
+                if (x * x + y * y > 1) continue;
+                minClean = Math.min(minClean, BokehKernel.dust(clean, x, y));
+                double d = BokehKernel.dust(worn, x, y);
+                minWorn = Math.min(minWorn, d);
+                mean += d;
+                n++;
+            }
+        }
+        assertEquals(1, minClean, 1e-9);
+        assertTrue(minWorn < 0.6, "dark specks: " + minWorn);
+        assertTrue(mean / n > 0.85, "but most of the disc stays clear: " + mean / n);
+        assertEquals(BokehKernel.dust(worn, 0.3, -0.2), BokehKernel.dust(worn, 0.3, -0.2), 0, "the same pattern every time");
+        // the kernel of a worn lens still sums to one, and is no longer symmetric
+        BokehKernel.Kernel k = BokehKernel.kernel(worn, 12, false);
+        double sum = 0;
+        for (float w : k.w()) sum += w;
+        assertEquals(1, sum, 1e-4);
+        // PCG hash: the shader's rcPcg computes the same unsigned 32-bit value (reference from the PCG paper's constants)
+        assertEquals(Integer.toUnsignedLong(BokehKernel.pcg(0)), pcgReference(0));
+        assertEquals(Integer.toUnsignedLong(BokehKernel.pcg(123456)), pcgReference(123456));
+    }
+
+    private static long pcgReference(long v) {
+        long m = 0xFFFFFFFFL;
+        long state = (v * 747796405L + 2891336453L) & m;
+        long word = (((state >>> ((state >>> 28) + 4)) ^ state) * 277803737L) & m;
+        return ((word >>> 22) ^ word) & m;
+    }
 }

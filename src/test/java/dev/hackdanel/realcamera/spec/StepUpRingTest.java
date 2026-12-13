@@ -11,7 +11,7 @@ class StepUpRingTest {
     private static final ResourceLocation MODEL = ResourceLocation.fromNamespaceAndPath("realcamera", "item/x");
 
     private static FilterSpec filter(int mm) {
-        return new FilterSpec("f", "uv", 0, 1, 1, 1, mm, MODEL, 0, 0, 0);
+        return new FilterSpec("f", FilterKind.UV, 0, 1, 1, 1, mm, MODEL, 0, 0, 0);
     }
 
     private static StepUpRingSpec ring(int in, int out) {

@@ -34,7 +34,8 @@
   "af": {
     "speed": 0.85,
     "low_light_ev": -1.0,
-    "subject_detect": "none"
+    "subject_detect": "none",
+    "points": {"rows": [7, 9, 13, 9, 7], "u": 0.52, "v": 0.3}
   },
   "ibis_stops": 0.0,
   "battery_type": "realcamera:cr2",

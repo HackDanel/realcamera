@@ -4,6 +4,8 @@ import dev.hackdanel.realcamera.optics.Optics;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.SplittableRandom;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * Develops a captured frame into a photograph. Works on linear-light float RGB (interleaved).
@@ -93,48 +95,127 @@ public final class ImagePipeline {
 
     /**
      * Everything that happens before the image processor: light through filters and lens, exposure,
-     * motion, optics, wear, flare and sensor noise. The result is what a RAW file holds (linear, may
-     * exceed 1 up to {@link #rawSaturation}).
+     * motion, optics, wear, flare and sensor noise ({@link #SENSOR_STAGES}). The result is what a RAW file holds
+     * (linear, may exceed 1 up to {@link #rawSaturation}). The array passed in may be changed.
      */
     public static float[] developSensor(float[] img, float[] depth, float[] light, int w, int h, ImageParams p) {
-        ImageParams.Extras x = p.extras();
-        filterTransmission(img, x);
-        float[] beforeExposure = x.anyFlash() && depth != null ? img.clone() : null;
-        expose(img, p.sensor().exposureEv());
-        graduatedNd(img, w, h, x.gndStops());
-        if (x.cpl() && depth != null) {
-            polariser(img, depth, w, h, p);
+        return developSensor(img, depth, light, w, h, p, null);
+    }
+
+    /** The same, marking every stage on {@code timer} (or null). */
+    public static float[] developSensor(float[] img, float[] depth, float[] light, int w, int h, ImageParams p,
+                                        StageTimer timer) {
+        SensorFrame f = new SensorFrame(img, depth, light, w, h, p);
+        for (SensorStage stage : SENSOR_STAGES) {
+            if (stage.applies().test(f)) {
+                stage.run().accept(f);
+                if (timer != null) timer.mark(stage.name());
+            }
         }
-        // The flash lasts about 1/1000 s: when anything moves during the exposure, its light is kept apart and
-        // placed sharp at the moment it fired, while the ambient light smears.
-        boolean moving = MotionBlur.moves(p.motion());
-        float[] flashLight = null;
-        if (beforeExposure != null) {
-            flashLight = moving ? new float[img.length] : img;
-            flash(flashLight, beforeExposure, depth, light, w, h, x);
-            if (!moving) flashLight = null;
+        return f.img;
+    }
+
+    /** The frame on its way through the sensor stages. {@link #img} is changed in place or replaced. */
+    static final class SensorFrame {
+        float[] img;
+        /** Metres per pixel, or null. */
+        final float[] depth;
+        /** The light the game lit each pixel's surface with, or null. */
+        final float[] light;
+        final int w, h;
+        final ImageParams p;
+        /** The flash's light kept apart from the ambient one, when something moves during the exposure. */
+        float[] flashLight;
+
+        SensorFrame(float[] img, float[] depth, float[] light, int w, int h, ImageParams p) {
+            this.img = img;
+            this.depth = depth;
+            this.light = light;
+            this.w = w;
+            this.h = h;
+            this.p = p;
         }
-        if (depth != null) {
-            img = depthOfField(img, depth, w, h, p);
-            if (flashLight != null) flashLight = depthOfField(flashLight, depth, w, h, p);
+
+        ImageParams.Extras extras() {
+            return p.extras();
         }
-        img = MotionBlur.apply(img, flashLight, depth, w, h, p);
-        img = rollingShutter(img, w, h, p.motion().rollingSkewPx(), p.motion().rollingSkewY());
-        img = lensShift(img, w, h, p);
-        img = p.lens().projection() != 0 ? fisheye(img, w, h, p) : lensGeometry(img, w, h, p.lens());
-        lens(img, w, h, p);
-        img = wear(img, w, h, p);
-        flare(img, w, h, p);
-        img = mist(img, w, h, x.mist());
-        // a soft-focus lens glows like a mist filter wide open; stopping down cuts the marginal rays that cause it
-        img = mist(img, w, h, p.lens().character().soft() * Math.max(0, 1 - stopsDown(p) / 2));
-        star(img, w, h, x.starPoints());
-        noise(img, w, h, p);
-        float sat = (float) p.sensor().saturation();
+    }
+
+    /** One step of the development; skipped (and not timed) when it does not apply to the frame. */
+    record SensorStage(String name, Predicate<SensorFrame> applies, Consumer<SensorFrame> run) {
+        SensorStage(String name, Consumer<SensorFrame> run) {
+            this(name, f -> true, run);
+        }
+    }
+
+    /** In the order of the light's path; the order matters. */
+    static final List<SensorStage> SENSOR_STAGES = List.of(
+            new SensorStage("filter", f -> filterTransmission(f.img, f.extras())),
+            // the flash light is added before the exposure (scaled back by it), so it reads the surface colour from
+            // the frame itself without a copy, and the filters below dim it like any other light through the lens
+            // with the own flash the frame is developed with flash light as the neutral: the ambient light gets its
+            // colour against it
+            new SensorStage("ambient colour", f -> f.extras().ambientTint() != null,
+                    f -> tintAmbient(f.img, f.extras().ambientTint())),
+            new SensorStage("flash", f -> f.extras().anyFlash() && f.depth != null, ImagePipeline::addFlash),
+            new SensorStage("exposure", f -> {
+                expose(f.img, f.p.sensor().exposureEv());
+                if (f.flashLight != null) expose(f.flashLight, f.p.sensor().exposureEv());
+            }),
+            new SensorStage("graduated ND", f -> f.extras().gndStops() > 0, f -> {
+                graduatedNd(f.img, f.w, f.h, f.extras().gndStops());
+                if (f.flashLight != null) graduatedNd(f.flashLight, f.w, f.h, f.extras().gndStops());
+            }),
+            new SensorStage("polariser", f -> f.extras().cpl() && f.depth != null, f -> {
+                polariser(f.img, f.depth, f.w, f.h, f.p);
+                if (f.flashLight != null) polariser(f.flashLight, f.depth, f.w, f.h, f.p);
+            }),
+            new SensorStage("depth of field", f -> f.depth != null, f -> {
+                f.img = depthOfField(f.img, f.depth, f.w, f.h, f.p);
+                if (f.flashLight != null) f.flashLight = depthOfField(f.flashLight, f.depth, f.w, f.h, f.p);
+            }),
+            new SensorStage("motion blur",
+                    f -> f.img = MotionBlur.apply(f.img, f.flashLight, f.depth, f.w, f.h, f.p)),
+            new SensorStage("rolling shutter",
+                    f -> f.img = rollingShutter(f.img, f.w, f.h, f.p.motion().rollingSkewPx(), f.p.motion().rollingSkewY())),
+            new SensorStage("lens shift", f -> f.img = lensShift(f.img, f.w, f.h, f.p)),
+            new SensorStage("lens geometry", f -> f.img = f.p.lens().projection() != 0
+                    ? fisheye(f.img, f.w, f.h, f.p) : lensGeometry(f.img, f.w, f.h, f.p.lens())),
+            new SensorStage("vignetting and sharpness", f -> lens(f.img, f.w, f.h, f.p)),
+            new SensorStage("wear", f -> f.img = wear(f.img, f.w, f.h, f.p)),
+            new SensorStage("flare", f -> flare(f.img, f.w, f.h, f.p)),
+            new SensorStage("anamorphic streaks", f -> f.p.lens().character().squeeze() > 1.01,
+                    f -> anamorphicStreaks(f.img, f.w, f.h, f.p.lens().character().squeeze())),
+            new SensorStage("mist filter", f -> f.extras().mist() > 0,
+                    f -> f.img = mist(f.img, f.w, f.h, f.extras().mist())),
+            // a soft-focus lens glows like a mist filter wide open; stopping down cuts the marginal rays that cause it
+            new SensorStage("soft focus", f -> softGlow(f.p) > 0,
+                    f -> f.img = mist(f.img, f.w, f.h, softGlow(f.p))),
+            new SensorStage("star filter", f -> f.extras().starPoints() > 0,
+                    f -> star(f.img, f.w, f.h, f.extras().starPoints())),
+            new SensorStage("noise", f -> noise(f.img, f.w, f.h, f.p)),
+            new SensorStage("saturation", f -> clip(f.img, (float) f.p.sensor().saturation())));
+
+    /**
+     * The flash lasts about 1/1000 s: when anything moves during the exposure, its light is kept apart and placed
+     * sharp at the moment it fired, while the ambient light smears.
+     */
+    private static void addFlash(SensorFrame f) {
+        float[] target = f.img;
+        if (MotionBlur.moves(f.p.motion())) {
+            target = f.flashLight = new float[f.img.length];
+        }
+        flash(target, f.img, f.depth, f.light, f.w, f.h, f.extras(), Math.pow(2, -f.p.sensor().exposureEv()));
+    }
+
+    private static double softGlow(ImageParams p) {
+        return p.lens().character().soft() * Math.max(0, 1 - stopsDown(p) / 2);
+    }
+
+    private static void clip(float[] img, float max) {
         for (int i = 0; i < img.length; i++) {
-            if (img[i] > sat) img[i] = sat;
+            if (img[i] > max) img[i] = max;
         }
-        return img;
     }
 
     /**
@@ -244,7 +325,7 @@ public final class ImagePipeline {
         if (sources.isEmpty()) return;
         sources.sort((a, b) -> Float.compare(b[2], a[2]));
         if (sources.size() > 120) sources = sources.subList(0, 120);
-        float[] add = new float[img.length];
+        // the sources' colours were read above, so the rays go straight into the frame
         int dirs = Math.max(2, points);
         for (float[] s : sources) {
             float excess = s[2] - threshold;
@@ -259,12 +340,11 @@ public final class ImagePipeline {
                     float fall = (float) Math.pow(1 - step / len, 2);
                     int j = (y * w + x) * 3;
                     for (int c = 0; c < 3; c++) {
-                        add[j + c] += s[3 + c] * excess * scale * fall * 4;
+                        img[j + c] += s[3 + c] * excess * scale * fall * 4;
                     }
                 }
             }
         }
-        for (int i = 0; i < img.length; i++) img[i] += add[i];
     }
 
     /**
@@ -286,34 +366,50 @@ public final class ImagePipeline {
         return n > 0 && sum / n < lum * 0.35f;
     }
 
+    /** Flash light below this share of a correct exposure is not added (the fall-off ends there, not at a range). */
+    public static final double FLASH_FLOOR = 0.004;
+
     /**
      * Flash light: E(d) = flashAt1m / d² relative to a correct exposure, applied to the surface colour
      * (pixel brightness divided by the light the game lit it with). Rows below the curtain edge (when
-     * shooting faster than the sync speed) get no flash. Other photographers' flashes ({@code otherFlash}) come
-     * already computed per pixel and light the whole frame.
+     * shooting faster than the sync speed) get no flash. With {@code ambientTint} the frame is already tinted to the
+     * scene's light against the flash's: the albedo is read without it, so the flash light stays neutral. With
+     * {@code lightColour} the albedo is also read without the hue the game's light map gave the surface (moonlight
+     * blue, torchlight orange).
+     * Other photographers' flashes ({@code otherFlash}) come
+     * already computed per pixel and light the whole frame. The light is multiplied by {@code scale} (1 / the
+     * exposure multiplier when added before the exposure). {@code img} may be {@code raw} itself: each value is
+     * read before it is changed.
      */
-    static void flash(float[] img, float[] raw, float[] depth, float[] light, int w, int h, ImageParams.Extras x) {
+    static void flash(float[] img, float[] raw, float[] depth, float[] light, int w, int h, ImageParams.Extras x,
+                      double scale) {
         int lastRow = x.flashAt1m() > 0 ? (int) Math.round(h * Math.max(0, Math.min(1, x.flashTop()))) : 0;
         float[] other = x.otherFlash() != null && x.otherFlash().length == w * h ? x.otherFlash() : null;
-        for (int y = 0; y < h; y++) {
-            if (y >= lastRow && other == null) break;
+        float[] own = x.ownFlash() != null && x.ownFlash().length == w * h ? x.ownFlash() : null;
+        double[] t = x.ambientTint() != null && x.ambientTint().length == 3 ? x.ambientTint() : new double[]{1, 1, 1};
+        float[] tint = {(float) t[0], (float) t[1], (float) t[2]}; // the frame is already tinted: undone for the albedo
+        float[] hue = x.lightColour() != null && x.lightColour().length == w * h * 3 ? x.lightColour() : null;
+        java.util.stream.IntStream.range(0, other == null ? lastRow : h).parallel().forEach(y -> {
             for (int px = 0; px < w; px++) {
                 int i = y * w + px;
                 double e = 0;
                 double d = Math.max(0.3, depth[i]);
-                if (y < lastRow && d <= 200) { // sky and far away: the flash does not reach
-                    e = x.flashAt1m() / (d * d);
+                if (y < lastRow) {
+                    e = own != null ? own[i] : x.flashAt1m() / (d * d);
+                    if (e < FLASH_FLOOR) e = 0; // far away and sky: 8 stops under, nothing to add
                 }
                 if (other != null) e += other[i];
                 if (e <= 0) continue;
+                e *= scale;
                 float lit = light == null ? 0.5f : Math.max(0.04f, light[i]);
                 int j = i * 3;
                 for (int c = 0; c < 3; c++) {
-                    float albedo = Math.min(1.2f, raw[j + c] / lit);
+                    float tone = hue == null ? 1 : Math.max(0.05f, hue[j + c]);
+                    float albedo = Math.min(1.2f, raw[j + c] / (lit * tint[c] * tone));
                     img[j + c] += (float) (albedo * e);
                 }
             }
-        }
+        });
     }
 
     /**
@@ -790,7 +886,7 @@ public final class ImagePipeline {
                 float k = pass == 0 ? 0 : (float) (1 / Math.max(1e-9, sum));
                 for (int y = Math.max(0, y0); y <= Math.min(h - 1, y1); y++) {
                     for (int x = Math.max(0, x0); x <= Math.min(w - 1, x1); x++) {
-                        double dx = x - hl.x, dy = y - hl.y;
+                        double dx = (x - hl.x) * shape.squeeze(), dy = y - hl.y; // anamorphic: an upright oval
                         double rr = Math.hypot(dx, dy);
                         // in front of the focus plane the aperture's image is inverted
                         double theta = hl.near ? Math.atan2(-dy, -dx) : Math.atan2(dy, dx);
@@ -807,7 +903,8 @@ public final class ImagePipeline {
                         double ex = dx - ux * clipShift, ey = dy - uy * clipShift;
                         if (Math.hypot(ex, ey) > r * 1.05) continue;
                         double e = rr / Math.max(1, edge);
-                        float rim = BokehKernel.profile(shape, Math.min(1, e), hl.near);
+                        float rim = BokehKernel.profile(shape, Math.min(1, e), hl.near)
+                                * BokehKernel.dust(shape, (hl.near ? -dx : dx) / Math.max(1, r), (hl.near ? -dy : dy) / Math.max(1, r));
                         if (pass == 0) {
                             sum += rim;
                             continue;
@@ -1201,6 +1298,41 @@ public final class ImagePipeline {
      * Sun in or near the frame: veiling glare (lifts shadows, lowers contrast), aperture-shaped
      * ghosts along the line through the centre, and a starburst when stopped down.
      */
+    /**
+     * Issue #22: the cylinder elements of an anamorphic lens spread every bright light into a thin horizontal line,
+     * bluish from the coatings. What rises above a highlight threshold in each row is spread sideways with an
+     * exponential falloff (two recursive passes, linear in the width) and added back tinted.
+     */
+    static void anamorphicStreaks(float[] img, int w, int h, double squeeze) {
+        final float threshold = 1.5f;
+        double strength = 0.035 * Math.min(1, (squeeze - 1) / 0.33);
+        double reach = w * 0.12; // falloff length of the line
+        float a = (float) Math.exp(-1 / reach);
+        java.util.stream.IntStream.range(0, h).parallel().forEach(y -> {
+            float[] ex = new float[w], fw = new float[w];
+            boolean any = false;
+            for (int x = 0; x < w; x++) {
+                int j = (y * w + x) * 3;
+                float lum = 0.2126f * img[j] + 0.7152f * img[j + 1] + 0.0722f * img[j + 2];
+                ex[x] = Math.max(0, lum - threshold);
+                any |= ex[x] > 0;
+            }
+            if (!any) return;
+            float run = 0;
+            for (int x = 0; x < w; x++) fw[x] = run = run * a + ex[x];
+            run = 0;
+            for (int x = w - 1; x >= 0; x--) {
+                float both = fw[x] + run * a;
+                run = run * a + ex[x];
+                float g = (float) (strength * both * (1 - a));
+                int j = (y * w + x) * 3;
+                img[j] += g * 0.35f;
+                img[j + 1] += g * 0.6f;
+                img[j + 2] += g * 1.0f;
+            }
+        });
+    }
+
     static void flare(float[] img, int w, int h, ImageParams p) {
         ImageParams.Sun sun = p.sun();
         double strength = sun.strength() * p.lens().flare();
@@ -1359,12 +1491,12 @@ public final class ImagePipeline {
     /** Highlight roll-off starting at {@code knee}. */
     public static void rollOffFrom(float[] img, float knee) {
         float span = 1 - knee;
-        for (int i = 0; i < img.length; i++) {
+        forPixels(img.length, i -> {
             float v = img[i];
             if (v > knee) {
                 img[i] = knee + span * (1 - (float) Math.exp(-(v - knee) / span));
             }
-        }
+        });
     }
 
     /** Where the highlight shoulder starts (linear, JPEG white = 1). */
@@ -1386,7 +1518,8 @@ public final class ImagePipeline {
     public static void whiteBalance(float[] img, ImageParams.Colour c, double saturation) {
         float wr = (float) c.wbR(), wg = (float) c.wbG(), wb = (float) c.wbB();
         float lo = (float) (saturation * 0.8), span = (float) Math.max(1e-6, saturation - lo);
-        for (int i = 0; i < img.length; i += 3) {
+        forPixels(img.length / 3, px -> {
+            int i = px * 3;
             float pre = Math.max(img[i], Math.max(img[i + 1], img[i + 2]));
             float r = img[i] * wr, g = img[i + 1] * wg, b = img[i + 2] * wb;
             if (pre > lo) {
@@ -1400,7 +1533,7 @@ public final class ImagePipeline {
             img[i] = r;
             img[i + 1] = g;
             img[i + 2] = b;
-        }
+        });
     }
 
     /**
@@ -1413,7 +1546,9 @@ public final class ImagePipeline {
         float sat = (float) c.saturation();
         float lift = (float) c.shadowLift();
         double contrast = c.contrast();
-        for (int i = 0; i < img.length; i += 3) {
+        boolean monochrome = c.monochrome();
+        forPixels(img.length / 3, px -> {
+            int i = px * 3;
             float r = img[i], g = img[i + 1], b = img[i + 2];
             if (tinted) {
                 float l0 = 0.2126f * r + 0.7152f * g + 0.0722f * b;
@@ -1423,7 +1558,7 @@ public final class ImagePipeline {
                 b *= 1 + (tb - 1) * k;
             }
             float luma = 0.2126f * r + 0.7152f * g + 0.0722f * b;
-            if (c.monochrome()) {
+            if (monochrome) {
                 r = g = b = luma;
             } else {
                 r = luma + (r - luma) * sat;
@@ -1433,7 +1568,18 @@ public final class ImagePipeline {
             img[i] = curve(r, contrast, lift);
             img[i + 1] = curve(g, contrast, lift);
             img[i + 2] = curve(b, contrast, lift);
-        }
+        });
+    }
+
+    private static final int PIXEL_BLOCK = 1 << 14;
+
+    /** Runs {@code pixel} for 0..n-1 on all cores of the pool, in blocks. Pixels must not depend on each other. */
+    private static void forPixels(int n, java.util.function.IntConsumer pixel) {
+        java.util.stream.IntStream.range(0, (n + PIXEL_BLOCK - 1) / PIXEL_BLOCK).parallel().forEach(block -> {
+            for (int i = block * PIXEL_BLOCK, end = Math.min(n, i + PIXEL_BLOCK); i < end; i++) {
+                pixel.accept(i);
+            }
+        });
     }
 
     /**
@@ -1511,6 +1657,30 @@ public final class ImagePipeline {
         g = Math.max(1, Math.min(255, g));
         b = Math.max(1, Math.min(255, b));
         return new double[]{r / g, 1, b / g};
+    }
+
+    /** Colour temperature of flash light. */
+    public static final double FLASH_K = 5500;
+
+    /**
+     * Colour of a scene's light (sceneK) against flash light, per channel (G = 1). With the flash's own light, the
+     * frame is developed with flash light as the neutral ({@code whiteBalance(FLASH_K, setting)}) and the ambient
+     * light multiplied by this: by day nearly 1, by torchlight orange, so a flash portrait by a torch has a neutral
+     * face before an orange room. (Tinting the flash instead would push its blue channel past the sensor's clip.)
+     */
+    public static double[] ambientTint(double sceneK) {
+        double[] scene = kelvinRgb(sceneK), flash = kelvinRgb(FLASH_K);
+        return new double[]{scene[0] / flash[0], 1, scene[2] / flash[2]};
+    }
+
+    /** Tints the ambient light of the frame by {@link #ambientTint} (the flash is added after, untinted). */
+    static void tintAmbient(float[] img, double[] tint) {
+        float r = (float) tint[0], g = (float) tint[1], b = (float) tint[2];
+        java.util.stream.IntStream.range(0, img.length / 3).parallel().forEach(i -> {
+            img[i * 3] *= r;
+            img[i * 3 + 1] *= g;
+            img[i * 3 + 2] *= b;
+        });
     }
 
     /**

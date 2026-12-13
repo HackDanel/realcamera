@@ -235,6 +235,11 @@ public final class Stage2Autotest {
         until("stored", () -> !PhotoCapture.busy(), 1200);
         lower();
 
+        // 2b) DSLR: recognition and AF only where its points are (villager in the middle, at their edge, outside)
+        dslrSubject("s2_02b_ovf_centre", -17, true);
+        dslrSubject("s2_02c_ovf_edge", -26, true);
+        dslrSubject("s2_02d_ovf_outside", -33, false);
+
         // 3) manual focus with peaking and magnifier
         look(0, 5);
         camera("sony_a7iv", "sony_fe_85_f18", null, null, s -> s.withMode(CameraSettings.MODE_A)
@@ -274,7 +279,10 @@ public final class Stage2Autotest {
         lower();
 
         // 6) teleconverter on the 200-600: 1200 mm
-        camera("sony_a7iv", "sony_fe_200_600_g", null, "sony_sel20tc", s -> s.withMode(CameraSettings.MODE_P).withFocal(1200));
+        // manual focus: at 1200 mm the frame is a blur of a block nearer than the lens's 2.4 m close focus, AF-S finds
+        // no contrast there and (focus priority) never fires
+        camera("sony_a7iv", "sony_fe_200_600_g", null, "sony_sel20tc", s -> s.withMode(CameraSettings.MODE_P).withFocal(1200)
+                .withFocusMode(CameraSettings.FOCUS_MF).withFocusDistance(30f));
         look(-8, 2);
         raise();
         step("tc check", () -> log(Math.abs(Viewfinder.focal() - 1200) < 1 ? "PASS 600 mm x2 = {} mm" : "FAIL focal {}",
@@ -378,6 +386,27 @@ public final class Stage2Autotest {
             log("done, stopping");
             Minecraft.getInstance().stop();
         }, 100);
+    }
+
+    private static void dslrSubject(String name, float yaw, boolean covered) {
+        look(yaw, 6);
+        camera("canon_eos_5d4", "canon_ef_50_f18_stm", null, null, s -> s.withMode(CameraSettings.MODE_A)
+                .withApertureIndex(ExposureScales.nearestAperture(2.8)).withAfArea(CameraSettings.AF_WIDE));
+        raise();
+        step("half-press for AF", Viewfinder::debugPressShutter, 4);
+        step("subject check " + name, () -> {
+            var spot = Viewfinder.afSpot();
+            var grid = Viewfinder.body().afPoints();
+            var point = grid.nearest(spot.u(), spot.v());
+            boolean onPoint = Math.hypot(point.u() - spot.u(), point.v() - spot.v()) < 1e-6;
+            log((Viewfinder.subject() != null) == covered && onPoint ? "PASS {}: subject {}, AF point {} {}"
+                            : "FAIL {}: subject {}, AF point {} {}", name,
+                    Viewfinder.subject() == null ? "-" : Viewfinder.subject().entity().getType().toShortString(),
+                    String.format("%.2f", spot.u()), String.format("%.2f", spot.v()));
+        }, 1);
+        screenshot(name);
+        until("stored " + name, () -> !PhotoCapture.busy(), 1200);
+        lower();
     }
 
     /** Degrees per tick the autotest turns the player (simulated pan). */

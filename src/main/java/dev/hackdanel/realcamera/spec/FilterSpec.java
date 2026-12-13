@@ -21,11 +21,11 @@ import net.minecraft.resources.ResourceLocation;
  * matches the thread and whose output is at most the filter's size; a lens without a thread (bulging fisheye front
  * element, compact cameras) takes none.
  */
-public record FilterSpec(String name, String kind, float ndStops, float r, float g, float b, int diameterMm,
+public record FilterSpec(String name, FilterKind kind, float ndStops, float r, float g, float b, int diameterMm,
                          ResourceLocation model, float mist, float gndStops, int starPoints) {
     public static final Codec<FilterSpec> CODEC = RecordCodecBuilder.create(i -> i.group(
             Codec.STRING.fieldOf("name").forGetter(FilterSpec::name),
-            Codec.STRING.fieldOf("kind").forGetter(FilterSpec::kind),
+            FilterKind.CODEC.fieldOf("kind").forGetter(FilterSpec::kind),
             Codec.FLOAT.optionalFieldOf("nd_stops", 0f).forGetter(FilterSpec::ndStops),
             Codec.FLOAT.optionalFieldOf("r", 1f).forGetter(FilterSpec::r),
             Codec.FLOAT.optionalFieldOf("g", 1f).forGetter(FilterSpec::g),
@@ -40,10 +40,10 @@ public record FilterSpec(String name, String kind, float ndStops, float r, float
     /** Light the filter takes away, in EV (what the meter sees through it). */
     public float lightLossEv() {
         return switch (kind) {
-            case "cpl" -> 1.5f;
-            case "color" -> ndStops > 0 ? ndStops : 1f;
-            case "uv", "mist", "gnd", "star" -> 0f;
-            default -> ndStops;
+            case CPL -> 1.5f;
+            case COLOR -> ndStops > 0 ? ndStops : 1f;
+            case UV, MIST, GND, STAR -> 0f;
+            case ND -> ndStops;
         };
     }
 
