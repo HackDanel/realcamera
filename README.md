@@ -258,3 +258,9 @@ Black Mist 1/4 и 1/8 (мягкое свечение вокруг светлог
 
 Первый запуск долгий (скачивается Minecraft и NeoForge), дальше быстрее.
 
+# Отдельная благодарность
+
+💖 Отдельная благодарность тестировщикам [Miha4Blocks](https://github.com/Miha4Blocks) [Miha4Blocks](https://github.com/Miha4Blocks) [CrackedXOR](https://github.com/CrackedXOR)
+
+
+
