@@ -40,6 +40,7 @@ public final class RealCameraClient {
         modBus.addListener(RealCameraClient::extensions);
         modBus.addListener(RealCameraClient::setup);
         modBus.addListener(dev.hackdanel.realcamera.client.render.NeckCameraLayer::addLayers);
+        modBus.addListener(dev.hackdanel.realcamera.client.render.CameraBagLayer::addLayers);
         NeoForge.EVENT_BUS.addListener(RealCameraClient::onLogout);
         NeoForge.EVENT_BUS.addListener(dev.hackdanel.realcamera.client.render.CameraPose::onRenderPlayerPre);
         NeoForge.EVENT_BUS.addListener(dev.hackdanel.realcamera.client.render.CameraPose::onRenderPlayerPost);

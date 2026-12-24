@@ -252,6 +252,25 @@ public final class Payloads {
         }
     }
 
+    /** The client's sneak + right-click did nothing else: open the camera bag worn in the chest slot. */
+    public record OpenBag() implements CustomPacketPayload {
+        public static final Type<OpenBag> TYPE = Payloads.newType("open_bag");
+        public static final StreamCodec<ByteBuf, OpenBag> CODEC = new StreamCodec<>() {
+            @Override
+            public OpenBag decode(ByteBuf b) {
+                return new OpenBag();
+            }
+
+            @Override
+            public void encode(ByteBuf b, OpenBag m) {}
+        };
+
+        @Override
+        public Type<OpenBag> type() {
+            return TYPE;
+        }
+    }
+
     // ---------- server -> client ----------
 
     public static final int UPLOAD_ACCEPTED = 0, UPLOAD_STORED = 1, UPLOAD_REJECTED = 2;

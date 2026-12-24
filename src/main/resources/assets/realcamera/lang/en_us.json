@@ -317,6 +317,8 @@
   "tooltip.realcamera.filter.color": "Colour filter: −%s EV, ⌀%s mm",
   "tooltip.realcamera.cleaning_kit": "Use with the camera in the other hand: removes sensor dust and moisture",
   "tooltip.realcamera.bag": "%s / %s compartments used",
+  "tooltip.realcamera.bag.wear": "Wear on your back: put in the chestplate slot or Shift+right-click in hand",
+  "tooltip.realcamera.bag.open": "Right-click in hand or sneak + right-click on your back to open",
   "tooltip.realcamera.tripod": "Place on the ground. Right click with a camera to mount it, with an empty hand to look through it; sneak to step back",
   "tooltip.realcamera.wear.dead": "Electronics dead (water) — repair at the workshop",
   "tooltip.realcamera.wear.jammed": "Shutter jammed — replace at the workshop",

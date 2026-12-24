@@ -317,6 +317,8 @@
   "tooltip.realcamera.filter.color": "Цветной фильтр: −%s EV, ⌀%s мм",
   "tooltip.realcamera.cleaning_kit": "Используй, держа камеру в другой руке: убирает пыль с матрицы и влагу",
   "tooltip.realcamera.bag": "Занято отделений: %s из %s",
+  "tooltip.realcamera.bag.wear": "На спину: положи в слот нагрудника или Shift+ПКМ в руке",
+  "tooltip.realcamera.bag.open": "ПКМ в руке или Shift+ПКМ на спине — открыть",
   "tooltip.realcamera.tripod": "Ставится на землю. ПКМ камерой — закрепить, пустой рукой — смотреть через неё; Shift — отойти",
   "tooltip.realcamera.wear.dead": "Электроника погибла от воды — ремонт в мастерской",
   "tooltip.realcamera.wear.jammed": "Затвор заклинило — замена в мастерской",

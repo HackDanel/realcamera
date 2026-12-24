@@ -260,6 +260,13 @@ pops while a frame is captured and gives the own flash (shooter = local player, 
 brightening, no source glare/afterimage (issue #9). Glare/afterimage scale continuously with the stops above the eye's
 adaptation.
 
+**Camera bag.** `CameraBagItem` implements `Equipable` (chest slot): drag it there, shift-click it in the inventory
+or Shift+right-click while holding it; right-click while holding opens the 12-slot gear-only menu. Worn on the back
+it draws the generated `item/camera_bag_worn` model over the chest slot (`client/render/CameraBagLayer`). Sneak +
+right-click opens a worn bag only when the click did nothing else (`mixin/client/MinecraftBagMixin` at TAIL of
+`Minecraft.startUseItem` → `Payloads.OpenBag`; the server checks sneaking, the chest slot and the current menu and
+opens `CameraBagMenu` with source `SOURCE_CHEST`). `CameraBagMenu` stores its source (main hand, off hand, chest).
+
 **Filters** are generated from `FILTER_KINDS` in `tools/catalog.py` (kind × thread sizes, key `<base>_<size>`):
 gen_catalog writes the JSON + names, gen_assets the icons, gen_recipes the recipes. Kinds: nd, cpl, uv, color
 (per-channel, also 80A/85), mist (`ImagePipeline.mist`), gnd (`graduatedNd`), star (`star`, point-like sources only).
