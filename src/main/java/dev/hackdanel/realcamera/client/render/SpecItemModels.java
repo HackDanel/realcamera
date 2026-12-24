@@ -39,6 +39,7 @@ public final class SpecItemModels {
 
     @SubscribeEvent
     static void registerAdditional(ModelEvent.RegisterAdditional event) {
+        event.register(ModelResourceLocation.standalone(RealCamera.id("item/camera_bag_worn")));
         var rm = Minecraft.getInstance().getResourceManager();
         for (String folder : FOLDERS) {
             rm.listResources("models/item/" + folder, rl -> rl.getPath().endsWith(".json")).keySet().forEach(rl -> {

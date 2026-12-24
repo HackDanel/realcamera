@@ -493,6 +493,28 @@ def draw_kit_icon(img, d):
     d.rectangle([9, 4, 13, 13], fill=rgba("#e8e8e0"), outline=rgba("#a0a098"))
 
 
+def camera_bag_worn_model():
+    """3D backpack worn on the back, textured by the bag item icon (drawn by CameraBagLayer)."""
+    tex = f"{NS}:item/camera_bag"
+    faces_order = ("north", "south", "east", "west", "up", "down")
+
+    def bag_element(frm, to, uv):
+        faces = {f: {"uv": list(uv), "texture": "#t"} for f in faces_order}
+        return {"from": [round(v, 3) for v in frm], "to": [round(v, 3) for v in to], "faces": faces}
+
+    elements = [
+        # main pouch, front pocket, top flap and buckle; z is depth (front = north / -z)
+        bag_element([4.5, 2, 3], [11.5, 11, 6], [3, 6, 12, 13]),
+        bag_element([3.9, 3, 3.8], [4.5, 8, 5.4], [3, 6, 12, 13]),
+        bag_element([11.5, 3, 3.8], [12.1, 8, 5.4], [3, 6, 12, 13]),
+        bag_element([4.3, 2.2, 2.4], [11.7, 5.6, 3.1], [3, 9, 12, 13]),
+        bag_element([4.1, 6.4, 2.4], [11.9, 11.2, 3.3], [3, 6, 12, 10]),
+        bag_element([7, 6.2, 2.0], [9, 7.4, 2.6], [4, 8, 11, 9]),
+    ]
+    save_json({"texture_size": [16, 16], "textures": {"t": tex, "particle": tex}, "elements": elements},
+              "models/item", "camera_bag_worn.json")
+
+
 # ----------------------------------------------------------------------------- 3D model building
 
 def face_uv(region, scale=0.25):
@@ -1769,6 +1791,7 @@ def main():
     icon(draw_grip_icon, "battery_grip")
     icon(draw_tripod_icon, "tripod")
     icon(draw_bag_icon, "camera_bag")
+    camera_bag_worn_model()
     icon(draw_kit_icon, "cleaning_kit")
 
     block_textures()

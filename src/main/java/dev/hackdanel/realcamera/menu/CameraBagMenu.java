@@ -19,23 +19,29 @@ import net.minecraft.world.item.component.ItemContainerContents;
 /** Camera bag: 12 slots that accept only RealCamera gear (not another bag). */
 public class CameraBagMenu extends AbstractContainerMenu {
     public static final int SLOTS = 12;
+    public static final int SOURCE_MAIN = 0, SOURCE_OFF = 1, SOURCE_CHEST = 2;
 
     private final Player player;
-    private final InteractionHand hand;
+    private final int source;
     private final SimpleContainer contents = new SimpleContainer(SLOTS);
     private boolean loading;
 
     public CameraBagMenu(int id, Inventory inv, RegistryFriendlyByteBuf buf) {
-        this(id, inv, buf.readEnum(InteractionHand.class));
+        this(id, inv, buf.readVarInt());
     }
 
     public CameraBagMenu(int id, Inventory inv, InteractionHand hand) {
+        this(id, inv, sourceOf(hand));
+    }
+
+    public CameraBagMenu(int id, Inventory inv, int source) {
         super(RCMenus.CAMERA_BAG.get(), id);
         this.player = inv.player;
-        this.hand = hand;
+        this.source = source;
         loading = true;
         NonNullList<ItemStack> items = NonNullList.withSize(SLOTS, ItemStack.EMPTY);
-        player.getItemInHand(hand).getOrDefault(DataComponents.CONTAINER, ItemContainerContents.EMPTY).copyInto(items);
+        CameraBagItem.sourceStack(inv.player, source)
+                .getOrDefault(DataComponents.CONTAINER, ItemContainerContents.EMPTY).copyInto(items);
         for (int i = 0; i < SLOTS; i++) contents.setItem(i, items.get(i));
         loading = false;
         contents.addListener(c -> save());
@@ -47,7 +53,7 @@ public class CameraBagMenu extends AbstractContainerMenu {
                 }
             });
         }
-        int locked = hand == InteractionHand.MAIN_HAND ? inv.selected : -1;
+        int locked = source == SOURCE_MAIN ? inv.selected : -1;
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {
                 addSlot(new Slot(inv, col + row * 9 + 9, 8 + col * 18, 84 + row * 18));
@@ -64,6 +70,10 @@ public class CameraBagMenu extends AbstractContainerMenu {
         }
     }
 
+    public static int sourceOf(InteractionHand hand) {
+        return hand == InteractionHand.OFF_HAND ? SOURCE_OFF : SOURCE_MAIN;
+    }
+
     public static boolean accepts(ItemStack stack) {
         return RealCamera.MODID.equals(BuiltInRegistries.ITEM.getKey(stack.getItem()).getNamespace())
                 && !(stack.getItem() instanceof CameraBagItem);
@@ -71,7 +81,7 @@ public class CameraBagMenu extends AbstractContainerMenu {
 
     private void save() {
         if (loading) return;
-        ItemStack bag = player.getItemInHand(hand);
+        ItemStack bag = CameraBagItem.sourceStack(player, source);
         if (!(bag.getItem() instanceof CameraBagItem)) return;
         NonNullList<ItemStack> items = NonNullList.withSize(SLOTS, ItemStack.EMPTY);
         for (int i = 0; i < SLOTS; i++) items.set(i, contents.getItem(i).copy());
@@ -95,6 +105,6 @@ public class CameraBagMenu extends AbstractContainerMenu {
 
     @Override
     public boolean stillValid(Player p) {
-        return p.getItemInHand(hand).getItem() instanceof CameraBagItem;
+        return p == player && CameraBagItem.sourceStack(p, source).getItem() instanceof CameraBagItem;
     }
 }
